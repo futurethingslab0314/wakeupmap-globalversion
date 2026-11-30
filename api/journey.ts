@@ -110,7 +110,7 @@ export default async function handler(request: {method?: string; body?: Record<s
   response.setHeader?.("Cache-Control", "no-store");
   if (request.method !== "POST") return response.status(405).json({error: "Method Not Allowed"});
   const {userName, action, requestId, eventId} = request.body || {};
-  if (!notBlank(userName) || !["read", "peek", "meal-image"].includes(String(action))) {
+  if (!notBlank(userName) || !["read", "peek", "meal-image", "event-image"].includes(String(action))) {
     return response.status(400).json({error: "Missing journey user or action"});
   }
   const apiKey = process.env.NOTION_API_KEY, databaseId = process.env.NOTION_DATABASE_ID;
@@ -132,12 +132,19 @@ export default async function handler(request: {method?: string; body?: Record<s
       const {state} = await store.read();
       return response.status(200).json({ok: true, record, events: state.events, presses: state.presses});
     }
-    if (action === "meal-image") {
+    if (action === "meal-image" || action === "event-image") {
       const {state} = await store.read();
-      const meal = state.events.find(event => event.id === eventId)?.meal;
-      if (!meal) return response.status(404).json({error: "Meal not found"});
-      const imageUrl = await store.mealImage(String(eventId), () => callOpenAIImage(
-        `Editorial photorealistic food photograph of ${meal.name} in ${record.city}, plated as a single meal. Natural light, no text or people.`));
+      const event = state.events.find(item => item.id === eventId);
+      if (!event || (action === "meal-image" && !event.meal)) {
+        return response.status(404).json({error: "Journey image not found"});
+      }
+      stage = "image";
+      const prompt = event.meal
+        ? `Editorial photorealistic food photograph of ${event.meal.name} in ${record.city}, plated as a single meal. Natural light, no text or people.`
+        : `Create a photo-style illustration for a fictional travel diary. Use this location and moment as reference: ${JSON.stringify({
+            city: record.city, place: event.place, time: event.localTime, title: event.title, story: event.story,
+          })}. A candid street-level view, with the scene in focus, natural light and no readable text.`;
+      const imageUrl = await store.mealImage(event.id, () => callOpenAIImage(prompt));
       return response.status(imageUrl ? 200 : 202).json({ok: true, imageUrl});
     }
     if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) {

@@ -1,66 +1,153 @@
 import React, {useEffect, useRef, useState} from "react";
-import type {Journey, JourneyEvent} from "../journey";
+import type {Journey, JourneyEvent, JourneyPoint} from "../journey";
 import type {UiLanguage} from "../i18n";
-import {getJourneyMealImage} from "../services/journey";
+import {getJourneyEventImage} from "../services/journey";
 
-function Meal({event,userName,language}:{key?: string;event:JourneyEvent;userName:string;language:UiLanguage}) {
+function EventImage({event,userName,language}:{key?: string;event:JourneyEvent;userName:string;language:UiLanguage}) {
   const [url,setUrl]=useState("");
   const [failed,setFailed]=useState(false);
   const [retry,setRetry]=useState(0);
-  const meal=event.meal!;
+  const meal=event.meal;
   useEffect(()=>{
     let active=true;
-    getJourneyMealImage(userName,event.id).then(image=>{if(active)setUrl(image);})
+    getJourneyEventImage(userName,event.id).then(image=>{if(active)setUrl(image);})
       .catch(()=>{if(active)setFailed(true);});
     return ()=>{active=false;};
   },[event.id,userName,retry]);
   return <div className="space-y-2">
-    {url ? <img className="max-h-60 w-full object-cover" src={url} alt={meal.name} /> :
+    {url ? <figure>
+      <img className="max-h-80 w-full object-cover" src={url} alt={meal?.name || event.title} />
+      <figcaption className="mt-1 text-xs text-gray-600">{language==="zh"?"生成示意圖":"Generated illustration"}</figcaption>
+    </figure> :
       failed ? <button type="button" className="underline text-xs" onClick={()=>{setFailed(false);setRetry(value=>value+1);}}>
-        {language==="zh"?"重試餐點圖":"Retry food image"}
-      </button> : <p className="text-xs text-gray-500">{language==="zh"?"正在準備餐點圖…":"Preparing food image…"}</p>}
-    <details className="border-y border-black/15 py-2">
+        {language==="zh"?"重試圖片":"Retry image"}
+      </button> : <p className="text-xs text-gray-500">{language==="zh"?"正在準備圖片…":"Preparing image…"}</p>}
+    {meal && <details className="border-y border-black/15 py-2">
       <summary className="cursor-pointer font-semibold">{language==="zh"?"食譜":"Recipe"} · {meal.name}</summary>
       <h4 className="mt-3 font-semibold">{language==="zh"?"材料":"Ingredients"}</h4>
       <ul className="list-disc pl-5">{meal.ingredients.map((item,index)=><li key={index}>{item}</li>)}</ul>
       <h4 className="mt-3 font-semibold">{language==="zh"?"步驟":"Steps"}</h4>
       <ol className="list-decimal pl-5">{meal.steps.map((item,index)=><li key={index}>{item}</li>)}</ol>
-    </details>
+    </details>}
   </div>;
 }
 
-export default function JourneyDetails({journey,userName,language}:{journey:Journey;userName:string;language:UiLanguage}) {
-  const [chosen,setChosen]=useState<string>();
-  const iframe=useRef<HTMLIFrameElement>(null);
-  const event=journey.events.find(item=>item.id===chosen)||journey.events.at(-1);
-  const notify=()=>{
-    if (!journey.record) return;
-    iframe.current?.contentWindow?.postMessage({type:"journey-map",
-      anchor:[journey.record.latitude,journey.record.longitude],events:journey.events,eventId:event?.id},window.location.origin);
-  };
-  useEffect(notify,[journey,event?.id]);
-  useEffect(()=>setChosen(undefined),[journey.events.at(-1)?.id]);
+function JourneyMap({anchor, events, event, language, onSelect}: {
+  anchor: JourneyPoint;
+  events: JourneyEvent[];
+  event?: JourneyEvent;
+  language: UiLanguage;
+  onSelect?: (id: string) => void;
+}) {
+  const iframe = useRef<HTMLIFrameElement>(null);
+  const notify = () => iframe.current?.contentWindow?.postMessage({
+    type: "journey-map",
+    anchor,
+    events,
+    eventId: event?.id,
+    mode: event ? "event" : "overview",
+  }, window.location.origin);
+
+  useEffect(notify, [anchor, events, event]);
+  useEffect(() => {
+    if (!onSelect) return;
+    function select({origin, source, data}: MessageEvent) {
+      if (origin === window.location.origin && source === iframe.current?.contentWindow &&
+          data?.type === "journey-map-select" && events.some(item => item.id === data.id)) {
+        onSelect?.(data.id);
+      }
+    }
+    window.addEventListener("message", select);
+    return () => window.removeEventListener("message", select);
+  }, [events, onSelect]);
+
+  return <iframe ref={iframe} onLoad={notify} src="/journey-map.html"
+    loading={event ? "lazy" : "eager"}
+    title={event ? event.place : language === "zh" ? "今日旅程總覽" : "Today’s route"}
+    className={`w-full border border-black/15 ${event ? "aspect-[2/1]" : "aspect-[5/3]"}`} />;
+}
+
+function EventEntry({event, presses, anchor, userName, language, onTop}: {
+  key?: string;
+  event: JourneyEvent;
+  presses: Journey["presses"];
+  anchor: JourneyPoint;
+  userName: string;
+  language: UiLanguage;
+  onTop: () => void;
+}) {
+  const entry = useRef<HTMLElement>(null);
+  const [showImage, setShowImage] = useState(false);
+  useEffect(() => {
+    const element = entry.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(([item]) => {
+      if (item.isIntersecting) {
+        setShowImage(true);
+        observer.disconnect();
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const date = new Intl.DateTimeFormat(language === "zh" ? "zh-TW" : "en-GB", {
+    dateStyle: "short", timeStyle: "medium",
+  });
+
+  return <article ref={entry} id={`journey-event-${event.id}`} tabIndex={-1}
+    className="scroll-mt-6 space-y-4 border-t border-black/20 py-7">
+    <header>
+      <p className="font-mono text-xs text-gray-600"><time>{event.localTime}</time> · {event.place}</p>
+      <h3 className="mt-2 text-2xl font-semibold">{event.title}</h3>
+    </header>
+    <p className="leading-relaxed">{event.story}</p>
+    <JourneyMap anchor={anchor} events={[event]} event={event} language={language} />
+    {showImage && <EventImage event={event} userName={userName} language={language} />}
+    <div className="text-xs text-gray-600">
+      <p>{language === "zh" ? "實際按下時間" : "Actual press time"}</p>
+      {presses.map(press => <time key={press.id} dateTime={press.pressedAt} className="block">
+        {date.format(new Date(press.pressedAt))}
+      </time>)}
+    </div>
+    <button type="button" onClick={onTop} className="text-sm underline underline-offset-4">
+      {language === "zh" ? "↑ 回到總覽地圖" : "↑ Back to route overview"}
+    </button>
+  </article>;
+}
+
+export default function JourneyDetails({journey, userName, language}: {
+  journey: Journey; userName: string; language: UiLanguage;
+}) {
   if (!journey.record) return null;
-  const presses=journey.presses.filter(press=>press.eventId===event?.id);
-  const date=new Intl.DateTimeFormat(language==="zh"?"zh-TW":"en-GB",{dateStyle:"short",timeStyle:"medium"});
-  return <section className="space-y-4" aria-label={language==="zh"?"偷看此刻":"What’s Happening Now"}>
-    <iframe ref={iframe} onLoad={notify} src="/journey-map.html" title={language==="zh"?"城市路線":"City route"} className="aspect-[5/3] w-full border border-black/15" />
-    {event ? <>
-      <h3 className="text-xl font-semibold">{event.title}</h3>
-      <p className="font-mono text-xs">{event.localTime} · {event.place}</p>
-      <p className="leading-relaxed">{event.story}</p>
-      <details className="text-xs text-gray-600">
-        <summary className="cursor-pointer">{language==="zh"?"實際按下時間":"Actual press time"}</summary>
-        {presses.map(press=><div key={press.id}>{date.format(new Date(press.pressedAt))}</div>)}
-      </details>
-      {event.meal && <Meal key={event.id} event={event} userName={userName} language={language} />}
-      <ol className="divide-y divide-black/10">
-        {[...journey.events].reverse().map(item=><li key={item.id}>
-          <button className={`w-full py-2 text-left text-sm ${item.id===event.id?"font-bold":""}`} type="button" onClick={()=>setChosen(item.id)}>
-            <time className="font-mono">{item.localTime}</time> · {item.place} · {item.title}
-          </button>
-        </li>)}
-      </ol>
-    </> : <p className="text-sm text-gray-600">{language==="zh"?"今天還沒有查看事件。":"No moments have been revealed today."}</p>}
+  const anchor: JourneyPoint = [journey.record.latitude, journey.record.longitude];
+  function jumpTo(id: string) {
+    const target = document.getElementById(id);
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }
+
+  return <section className="space-y-4" aria-label={language === "zh" ? "偷看此刻" : "What’s Happening Now"}>
+    <h3 id="journey-overview" tabIndex={-1} className="scroll-mt-6 text-xl font-semibold">
+      {language === "zh" ? "今日旅程" : "Today’s journey"}
+    </h3>
+    <JourneyMap anchor={anchor} events={journey.events} language={language}
+      onSelect={id => jumpTo(`journey-event-${id}`)} />
+    {journey.events.length > 1 && <nav className="flex flex-wrap gap-x-4 gap-y-2"
+      aria-label={language === "zh" ? "跳到事件" : "Jump to a moment"}>
+      {journey.events.map(event => <button key={event.id} type="button"
+        className="py-1 text-sm underline underline-offset-4"
+        onClick={() => jumpTo(`journey-event-${event.id}`)}>
+        {event.localTime} · {event.place}
+      </button>)}
+    </nav>}
+    {journey.events.map(event => <EventEntry key={event.id} event={event}
+      presses={journey.presses.filter(press => press.eventId === event.id)}
+      anchor={anchor} userName={userName} language={language} onTop={() => jumpTo("journey-overview")} />)}
+    {!journey.events.length && <p className="text-sm text-gray-600">
+      {language === "zh" ? "今天還沒有查看事件。" : "No moments have been revealed today."}
+    </p>}
   </section>;
 }

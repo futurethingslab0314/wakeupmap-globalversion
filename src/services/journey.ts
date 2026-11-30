@@ -21,11 +21,11 @@ export async function peekJourney(userName: string): Promise<Journey> {
   }
   throw Error("Journey event is still being prepared");
 }
-export async function getJourneyMealImage(userName: string, eventId: string): Promise<string> {
+export async function getJourneyEventImage(userName: string, eventId: string): Promise<string> {
   for (let attempt = 0; attempt < 15; attempt++) {
-    const {data, pending} = await request(userName, "meal-image", {eventId});
+    const {data, pending} = await request(userName, "event-image", {eventId});
     if (!pending) return data.imageUrl;
     await new Promise(resolve => setTimeout(resolve, 3000));
   }
-  throw Error("Meal image is still being prepared");
+  throw Error("Journey image is still being prepared");
 }

@@ -3,26 +3,44 @@
 <style>html,body,#map{height:100%;margin:0;background:#e8ebe5}.leaflet-tile-pane{filter:grayscale(1) contrast(.9)}.leaflet-popup-content-wrapper{border-radius:0;border:1px solid #222;border-top:3px solid #0f0}</style>
 </head><body><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script>
-const map=L.map('map',{zoomControl:false}).setView([20,0],2);
+const map=L.map('map',{zoomControl:false,scrollWheelZoom:false}).setView([20,0],2);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
 const layers=L.layerGroup().addTo(map);
 window.addEventListener('message',({origin,source,data})=>{
   if(origin!==location.origin || source!==parent || data?.type!=='journey-map')return;
-  const {anchor,events,eventId}=data;
+  const {anchor,events,eventId,mode}=data;
+  const overview=mode==="overview";
   const event=events.find(item=>item.id===eventId)||events.at(-1);
   layers.clearLayers();
   map.invalidateSize();
   if(!event){map.setView(anchor,14);return;}
+  const points=[];
   for(const stop of events){
+    points.push(stop.point,...stop.route);
     if(stop.route.length>1)L.polyline(stop.route,{color:'#17623d',weight:3}).addTo(layers);
     const label=document.createElement('span');
     label.textContent=stop===event?stop.title:stop.place;
-    const marker=L.circleMarker(stop.point,{radius:stop===event?8:4,color:'#171717',weight:2,fillColor:stop===event?'#0f0':'#278357',fillOpacity:1}).addTo(layers)
+    const marker=L.circleMarker(stop.point,{radius:overview||stop===event?8:4,color:'#171717',weight:2,fillColor:stop===event?'#0f0':'#278357',fillOpacity:1}).addTo(layers)
       .bindPopup(label,{autoPan:false,offset:[0,-4]});
-    if(stop===event){
+    if(overview){
+      marker.unbindPopup().bindTooltip(label);
+      const select=()=>parent.postMessage({type:"journey-map-select",id:stop.id},location.origin);
+      marker.on("click",select);
+      const icon=marker.getElement();
+      icon.setAttribute("tabindex","0");
+      icon.setAttribute("role","button");
+      icon.setAttribute("aria-label",stop.localTime+" · "+stop.title);
+      icon.addEventListener("keydown",event=>{
+        if(event.key==="Enter"||event.key===" "){event.preventDefault();select();}
+      });
+    }else if(stop===event){
       map.setView(stop.point,15,{animate:false});
       marker.openPopup();
     }
+  }
+  if(overview)map.fitBounds(L.latLngBounds(points),{padding:[26,26],maxZoom:15,animate:false});
+  if(mode==="event"){
+    map.fitBounds(L.latLngBounds(points),{padding:[30,36],maxZoom:16,animate:false});
   }
 });
 </script></body></html>
