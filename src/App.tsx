@@ -408,13 +408,19 @@ export default function App() {
     try {
       const known = await readJourney(trimmedUserName);
       if (known.record) {
-        setJourney(known);
-        setSelectedRecord(known.record);
-        setSelectedCountry(null);
-        setSelectedGroup(null);
-        setShowJourney(true);
-        try { setJourney(await peekJourney(trimmedUserName)); }
-        catch (error) { setJourneyError(error instanceof Error ? error.message : "Journey temporarily unavailable"); }
+        try {
+          const next = await peekJourney(trimmedUserName);
+          if (!next.record || !next.event?.story?.trim()) throw Error("Missing journey story");
+          setJourney(next);
+          setSelectedRecord(next.record);
+          setSelectedCountry(null);
+          setSelectedGroup(null);
+          setShowJourney(true);
+        } catch {
+          setJourneyError(language === "zh"
+            ? "暫時無法載入新故事，請再試一次。"
+            : "Couldn’t load the new story. Please try again.");
+        }
         return;
       }
       setShowJourney(false);
@@ -1317,12 +1323,15 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {journeyError && <p role="alert" className="fixed bottom-24 left-4 right-4 z-[60] border border-red-200 bg-white p-3 text-sm text-red-800 lg:bottom-6 lg:right-auto">
+        {journeyError}
+      </p>}
+
       {/* Details Panel */}
       <DetailsPanel
         record={selectedRecord}
         journey={selectedRecord?.id === journey?.record?.id ? journey : null}
         journeyOpen={showJourney && selectedRecord?.id === journey?.record?.id}
-        journeyError={journeyError}
         onJourneyChange={setShowJourney}
         journeyUser={userName}
         country={selectedCountry}
