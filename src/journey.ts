@@ -10,6 +10,7 @@ export type JourneyEvent = {
   title: string;
   titleEn?: string;
   storyEn?: string;
+  imageRevision?: string;
   meal?: {
     name: string;
     ingredients: string[];
