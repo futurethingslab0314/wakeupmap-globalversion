@@ -90,7 +90,7 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
   });
   const routeWork = getWalkingRoute(previous?.point || anchor, stop.point);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。地標必須用提供的真實地標，不可編造店名。每次事件的動作和情節須有別於 alreadySeen。僅輸出 JSON：{"title":"一句短句","story":"故事","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat, "gpt-5.4-mini");
+    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。地標必須用提供的真實地標，不可編造店名。每次事件的動作和情節須有別於 alreadySeen。僅輸出 JSON：{"title":"一句短句","story":"故事","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat);
     const parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
     if (!notBlank(parsed.title) || !notBlank(parsed.story) || events.some(event =>
       normalize(event.title) === normalize(parsed.title) || normalize(event.story) === normalize(parsed.story))) continue;
@@ -115,6 +115,7 @@ export default async function handler(request: {method?: string; body?: Record<s
   }
   const apiKey = process.env.NOTION_API_KEY, databaseId = process.env.NOTION_DATABASE_ID;
   if (!apiKey || !databaseId) return response.status(500).json({error: "Missing journey configuration"});
+  let stage = "record";
   try {
     const now = new Date();
     const dailyId = getDailyAwakeningId(userName, now);
@@ -125,6 +126,7 @@ export default async function handler(request: {method?: string; body?: Record<s
       });
     if (!row) return response.status(action === "read" ? 200 : 409).json({ok: action === "read", record: null, events: [], presses: []});
     const record = normalizePage(row);
+    stage = "storage";
     const store = createJourneyStore(record.id);
     if (action === "read") {
       const {state} = await store.read();
@@ -141,13 +143,22 @@ export default async function handler(request: {method?: string; body?: Record<s
     if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) {
       return response.status(400).json({error: "Invalid journey press ID"});
     }
+    stage = "press";
     const result = await recordJourneyPress(store, {id: requestId, pressedAt: now.toISOString()},
-      (id, events) => generateEvent(id, record, now, events));
+      async (id, events, firstPressedAt) => {
+        stage = "generation";
+        const event = await generateEvent(id, record, new Date(firstPressedAt), events);
+        stage = "save-event";
+        return event;
+      });
     return response.status(result.pending ? 202 : 200).json({
       ok: true, record, events: result.state.events, presses: result.state.presses, event: result.event,
     });
   } catch (error) {
-    console.error("Journey request failed", {type: (error as Error).name});
-    return response.status(502).json({error: "Journey temporarily unavailable"});
+    const message = error instanceof Error ? error.message : "";
+    const upstreamStatus = /(?:failed|request failed)[: (]+(\d{3})/.exec(message)?.[1];
+    console.error("Journey request failed", {stage, upstreamStatus, type: (error as Error).name});
+
+    return response.status(502).json({error: "Journey temporarily unavailable", stage, ...(upstreamStatus ? {upstreamStatus} : {})});
   }
 }

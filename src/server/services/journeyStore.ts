@@ -5,7 +5,7 @@ import type { JourneyEvent, JourneyPress } from "../../journey.js";
 export type JourneyState = {
   events: JourneyEvent[];
   presses: JourneyPress[];
-  pending?: { id: string };
+  pending?: { id: string; startedAt?: string };
 };
 export function createJourneyStore(recordId: string) {
   const request = createR2ObjectRequester();
@@ -20,11 +20,17 @@ export function createJourneyStore(recordId: string) {
       return {state: await response.json(), tag};
     },
     async save(state: JourneyState, tag?: string) {
-      const response = await request("PUT", prefix + "/state.json", Buffer.from(JSON.stringify(state)), "application/json",
-        tag ? {"if-match": tag} : {"if-none-match": "*"});
-      if ([409, 412].includes(response.status)) return false;
-      if (!response.ok) throw Error("Journey storage could not be updated");
-      return true;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const response = await request("PUT", prefix + "/state.json", Buffer.from(JSON.stringify(state)), "application/json",
+          tag ? {"if-match": tag} : {"if-none-match": "*"});
+        if ([409, 412].includes(response.status)) return false;
+        if (response.ok) return true;
+        if (![429, 503].includes(response.status) || attempt === 4) {
+          throw Error(`Journey storage write failed (${response.status})`);
+        }
+        await new Promise(resolve => setTimeout(resolve, 1100 * (attempt + 1)));
+      }
+      return false;
     },
     async mealImage(eventId: string, generate: () => Promise<Uint8Array>) {
       const publicBase = process.env.CLOUDFLARE_R2_PUBLIC_URL;
@@ -51,18 +57,28 @@ export function createJourneyStore(recordId: string) {
 export type JourneyStore = Pick<ReturnType<typeof createJourneyStore>, "read" | "save">;
 
 export async function recordJourneyPress(store: JourneyStore, press: {id: string; pressedAt: string},
-  generate: (id: string, events: JourneyEvent[]) => Promise<JourneyEvent>) {
+  generate: (id: string, events: JourneyEvent[], firstPressedAt: string) => Promise<JourneyEvent>) {
   for (let attempt = 0; attempt < 12; attempt++) {
     const {state, tag} = await store.read();
     const known = state.presses.find(row => row.id === press.id);
-    if (known) return {state, event: state.events.find(event => event.id === known.eventId), pending: state.pending?.id === known.eventId};
-    const id = state.pending?.id || press.id;
-    const next = {...state, pending: {id}, presses: [...state.presses, {...press, eventId: id}]};
+    const pending = state.pending;
+    const originalTime = pending && (pending.startedAt || state.presses.find(row => row.eventId === pending.id)?.pressedAt);
+    // The serverless function may time out before it can clear its claim.
+    const claimExpired = Boolean(originalTime && Date.parse(press.pressedAt) - Date.parse(originalTime) > 120_000);
+    if (known && (!claimExpired || pending?.id !== known.eventId)) {
+      return {state, event: state.events.find(event => event.id === known.eventId), pending: pending?.id === known.eventId};
+    }
+    const id = pending?.id || press.id;
+    const next = {
+      ...state,
+      pending: pending && !claimExpired ? pending : {id, startedAt: press.pressedAt},
+      presses: known ? state.presses : [...state.presses, {...press, eventId: id}],
+    };
     if (!await store.save(next, tag)) continue;
-    if (state.pending) return {state: next, pending: true};
+    if (pending && !claimExpired) return {state: next, pending: true};
     let event: JourneyEvent;
     try {
-      event = await generate(id, next.events);
+      event = await generate(id, next.events, next.presses.find(row => row.eventId === id)?.pressedAt || press.pressedAt);
     } catch (error) {
       await finishJourneyPress(store, id);
       throw error;

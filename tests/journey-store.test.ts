@@ -36,3 +36,22 @@ test('simultaneous presses share one story, network retries reuse it, a later pr
   assert.equal(calls, 2);
   assert.equal(state.events.length, 2);
 });
+
+test('an expired claim resumes the original event and keeps both press times', async () => {
+  let state: JourneyState = {
+    events: [], presses: [{id:"original",eventId:"original",pressedAt:"2026-11-30T04:00:00Z"}],
+    pending:{id:"original"},
+  };
+  const store: JourneyStore = {
+    async read(){return {state:structuredClone(state),tag:"fixture"};},
+    async save(next){state=structuredClone(next);return true;},
+  };
+  const result = await recordJourneyPress(store,{id:"retry",pressedAt:"2026-11-30T04:03:00Z"}, async id => ({
+    id, pressedAt:"2026-11-30T04:00:00Z", localTime:"09:00", place:"Abbottabad",
+    point:[34,73], route:[],title:"One saved event",story:"A short observation.",
+  }));
+  assert.equal(result.event?.id,"original");
+  assert.deepEqual(state.presses.map(p=>p.eventId),["original","original"]);
+  assert.equal(state.events.length,1);
+  assert.equal(state.pending,undefined);
+});
