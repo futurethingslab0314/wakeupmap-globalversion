@@ -3,6 +3,7 @@ import { callOpenAIText, loadWorldCities } from "./wake-up-now.js";
 import { callOpenAIImage } from "./wake-up-image.js";
 import { createJourneyStore, recordJourneyPress } from "../src/server/services/journeyStore.js";
 import { findWakeAcknowledgementPage, getDailyAwakeningId } from "../src/server/services/wakeuphereAcknowledgement.js";
+import { getJourneyDaylight } from "../src/server/services/journeyDaylight.js";
 import type { JourneyEvent, JourneyPoint } from "../src/journey.js";
 import type { NotionRecord } from "../src/types.js";
 
@@ -88,13 +89,15 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
   const includeMeal = Boolean(meal && !events.some(event => event.meal && isMeal(Number(event.localTime.slice(0, 2))) === meal));
   const prompt = JSON.stringify({
     city: record.city, country: record.country, actualLandmark: stop.place, localTime,
+    localDate: new Intl.DateTimeFormat("sv-SE", {timeZone, dateStyle: "short"}).format(now),
+    daylight: getJourneyDaylight(now, stop.point),
     tone: frequent ? "日常街巷中一個只有細看才會發現的微奇幻瞬間，貼近這座城市" : "一個具體、安靜、帶有在地特色的街巷小事",
     alreadySeen: events.map(event => ({title: event.title, story: event.story})),
     meal: includeMeal ? meal : null,
   });
   const routeWork = getWalkingRoute(previous?.point || anchor, stop.point);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。中英文故事皆以旅人第一人稱「我」／“I”敘述，只寫我做了什麼、看見什麼或怎麼感受。不得明說或暗示敘事者的性別、年齡、人種或族裔，避免用稱謂、身體特徵或人生階段暗示身分。地標必須用提供的真實地標，不可編造店名。每次事件的動作和情節須有別於 alreadySeen。同時提供忠實自然的英文標題和故事，英文須與中文描述同一個事件，保留相同地標、動作和細節。僅輸出 JSON：{"title":"繁體中文短標題","story":"繁體中文故事","titleEn":"English title","storyEn":"English story","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat);
+    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。中英文故事皆以旅人第一人稱「我」／“I”敘述，只寫我做了什麼、看見什麼或怎麼感受。不得明說或暗示敘事者的性別、年齡、人種或族裔，避免用稱謂、身體特徵或人生階段暗示身分。以 localDate、localTime 和 daylight 為場景事實。daylight 是白天，不能寫日出、夕陽、薄暮或入夜；dark 是夜間，不能寫陽光或日出日落；around dawn 才能描寫破曉，around dusk 才能描寫暮色。若沒有天氣資訊，不要宣稱當時的實際天氣。以提供的真實地標和可信的在地日常為背景，使用符合當地文化、地貌和時段的細節；不確定時只寫感官和動作，不要虛構店名、營業時間、地標旁的設施、景觀或風俗。每次只讓小事件本身保有想像空間。每次事件的動作和情節須有別於 alreadySeen。同時提供忠實自然的英文標題和故事，英文須與中文描述同一個事件，保留相同地標、動作和細節。僅輸出 JSON：{"title":"繁體中文短標題","story":"繁體中文故事","titleEn":"English title","storyEn":"English story","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat);
     const parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
     if (!notBlank(parsed.title) || !notBlank(parsed.story) || !notBlank(parsed.titleEn) || !notBlank(parsed.storyEn) || events.some(event =>
       normalize(event.title) === normalize(parsed.title) || normalize(event.story) === normalize(parsed.story))) continue;
@@ -156,12 +159,13 @@ export default async function handler(request: {method?: string; body?: Record<s
         ?? snapshots[0];
       const prompt = [
         "Create one photorealistic phone snapshot for a fictional traveler’s diary, as if the traveler took it in the moment.",
-        "Pick one concrete thing described in the entry. Match the event’s place, local time, lighting and action. Let small oddities stay understated.",
+        "Pick one concrete thing described in the entry. Match the event’s place, local time and action. The daylight field determines the light, even if the story mentions something different. Let small oddities stay understated.",
         "Use everyday colors and unpolished framing. Avoid studio styling, travel-poster composition, filters, borders and added captions.",
         event.meal ? "Show the named dish as it was served or carried in this scene, with its everyday surroundings." : "",
         snapshot,
         JSON.stringify({
           city: record.city, place: event.place, localTime: event.localTime,
+          daylight: getJourneyDaylight(new Date(event.pressedAt), event.point),
           title: event.title, story: event.story, dish: event.meal?.name,
         }),
       ].filter(Boolean).join("\n");
