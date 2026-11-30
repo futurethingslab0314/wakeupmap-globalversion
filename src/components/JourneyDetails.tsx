@@ -32,9 +32,10 @@ function EventImage({event,userName,language}:{key?: string;event:JourneyEvent;u
   </div>;
 }
 
-function JourneyMap({anchor, events, event, language, onSelect}: {
+function JourneyMap({anchor, events, event, language, presses, onSelect}: {
   anchor: JourneyPoint;
   events: JourneyEvent[];
+  presses?: Journey["presses"];
   event?: JourneyEvent;
   language: UiLanguage;
   onSelect?: (id: string) => void;
@@ -43,12 +44,14 @@ function JourneyMap({anchor, events, event, language, onSelect}: {
   const notify = () => iframe.current?.contentWindow?.postMessage({
     type: "journey-map",
     anchor,
+    language,
+    presses,
     events: events.map(item => ({...item, title: eventTitle(item, language)})),
     eventId: event?.id,
     mode: event ? "event" : "overview",
   }, window.location.origin);
 
-  useEffect(notify, [anchor, events, event, language]);
+  useEffect(notify, [anchor, events, event, language, presses]);
   useEffect(() => {
     if (!onSelect) return;
     function select({origin, source, data}: MessageEvent) {
@@ -140,7 +143,7 @@ export default function JourneyDetails({journey, userName, language}: {
     <h3 id="journey-overview" tabIndex={-1} className="scroll-mt-6 text-xl font-semibold">
       {language === "zh" ? "今日旅程" : "Today’s journey"}
     </h3>
-    <JourneyMap anchor={anchor} events={journey.events} language={language}
+    <JourneyMap anchor={anchor} events={journey.events} presses={journey.presses} language={language}
       onSelect={id => jumpTo(`journey-event-${id}`)} />
     {journey.events.length > 1 && <nav className="flex flex-wrap gap-x-4 gap-y-2"
       aria-label={language === "zh" ? "跳到事件" : "Jump to a moment"}>
