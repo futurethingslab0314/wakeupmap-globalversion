@@ -55,7 +55,7 @@ export function createJourneyStore(recordId: string) {
         const lastModified = Date.parse(pending.headers.get("last-modified") || "");
         const tag = pending.headers.get("etag")?.replace(/^W\//, "");
         // Recover claims left behind when a function times out before uploading.
-        if (!pending.ok || !tag || !(Date.now() - lastModified > 150_000)) return null;
+        if (!pending.ok || !tag || !(Date.now() - lastModified > 210_000)) return null;
         const existingImage = await request("HEAD", key);
         if (existingImage.ok) return publicBase.replace(/\/$/, "") + "/" + key;
         if (existingImage.status !== 404) throw Error("Journey image lookup failed");

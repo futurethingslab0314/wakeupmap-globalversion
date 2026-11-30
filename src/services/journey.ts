@@ -3,7 +3,7 @@ import type { Journey } from "../journey";
 async function request(userName: string, action: string, values: Record<string, string> = {}) {
   const response = await fetch("/api/journey", {
     method: "POST", cache: "no-store", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({userName, action, ...values}), signal: AbortSignal.timeout(action === "event-image" ? 125_000 : 65_000)
+    body: JSON.stringify({userName, action, ...values}), signal: AbortSignal.timeout(action === "event-image" ? 185_000 : 65_000)
   });
   const data = await response.json();
   if (!response.ok) throw Error(data.error || `Journey request failed (${response.status})`);
@@ -34,7 +34,7 @@ export function getJourneyEventImage(userName: string, eventId: string): Promise
 }
 
 async function pollJourneyImage(userName: string, eventId: string): Promise<string> {
-  for (let attempt = 0; attempt < 52; attempt++) {
+  for (let attempt = 0; attempt < 72; attempt++) {
     const {data, pending} = await request(userName, "event-image", {eventId});
     if (!pending) return data.imageUrl;
     await new Promise(resolve => setTimeout(resolve, 3000));

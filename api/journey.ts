@@ -169,7 +169,7 @@ export default async function handler(request: {method?: string; body?: Record<s
           title: event.title, story: event.story, dish: event.meal?.name,
         }),
       ].filter(Boolean).join("\n");
-      const imageUrl = await store.mealImage(event.imageRevision ? `${event.id}-${event.imageRevision}` : event.id, () => callOpenAIImage(prompt));
+      const imageUrl = await store.mealImage(event.imageRevision ? `${event.id}-${event.imageRevision}` : event.id, () => callOpenAIImage(prompt, {quality: "low"}));
       return response.status(imageUrl ? 200 : 202).json({ok: true, imageUrl});
     }
     if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) {

@@ -1,6 +1,6 @@
 {
   "functions": {
-    "api/journey.ts": {"includeFiles": "cities_data.json", "maxDuration": 120},
+    "api/journey.ts": {"includeFiles": "cities_data.json", "maxDuration": 180},
     "api/wake-up-now.ts": {
       "includeFiles": "cities_data.json",
       "maxDuration": 60

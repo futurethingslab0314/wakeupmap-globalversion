@@ -272,7 +272,7 @@ async function generateRecipe(
   );
 }
 
-export async function callOpenAIImage(prompt: string): Promise<Uint8Array> {
+export async function callOpenAIImage(prompt: string, options?: { quality: "low" }): Promise<Uint8Array> {
   const response = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
     headers: {
@@ -283,6 +283,7 @@ export async function callOpenAIImage(prompt: string): Promise<Uint8Array> {
       model: process.env.OPENAI_IMAGE_MODEL?.trim() || "gpt-image-2.5-flare",
       prompt,
       size: "1024x1024",
+      ...(options ? {quality: options.quality} : {}),
     }),
   });
 
