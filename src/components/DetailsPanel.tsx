@@ -129,7 +129,7 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
           </div>
 
           {journey && record && !group && <nav className="mb-5 flex gap-4 border-b border-black/10 text-xs" aria-label={text.locationData}>
-            {[text.awakeningLog, text.locationData, text.peekNow].map((label,index)=>
+            {[text.awakeningLog, text.locationData, text.travelJournal].map((label,index)=>
               <button key={label} type="button" onClick={()=>changeView(index)} aria-pressed={view===index}
                 className={`pb-2 ${view===index?"border-b-2 border-accent-neon font-bold":"text-gray-500"}`}>{label}</button>)}
           </nav>}

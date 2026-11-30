@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from "react";
 import type {Journey, JourneyEvent, JourneyPoint} from "../journey";
-import type {UiLanguage} from "../i18n";
+import {uiText, type UiLanguage} from "../i18n";
 import {getJourneyEventImage} from "../services/journey";
 
 const eventTitle = (event: JourneyEvent, language: UiLanguage) =>
@@ -139,7 +139,7 @@ export default function JourneyDetails({journey, userName, language}: {
     });
   }
 
-  return <section className="space-y-4" aria-label={language === "zh" ? "偷看此刻" : "What’s Happening Now"}>
+  return <section className="space-y-4" aria-label={uiText[language].travelJournal}>
     <h3 id="journey-overview" tabIndex={-1} className="scroll-mt-6 text-xl font-semibold">
       {language === "zh" ? "今日旅程" : "Today’s journey"}
     </h3>
