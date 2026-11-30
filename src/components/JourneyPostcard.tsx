@@ -50,8 +50,13 @@ export default function JourneyPostcard({ event, record, userName, language, ope
   return <dialog ref={dialog} onCancel={event => { event.preventDefault(); onDismiss(); }}
     aria-label={zh ? "旅人明信片" : "Traveler’s postcard"}
     className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-3xl overflow-auto border border-black bg-[#f6f5ee] p-0 text-black shadow-2xl backdrop:bg-black/60">
-    <motion.div initial={reducedMotion ? false : { opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : 0.25 }}>
+    <motion.div initial={reducedMotion ? false : {
+      opacity: 0.65, scale: 0.25, rotate: -12,
+      clipPath: "polygon(8% 47%, 100% 0%, 73% 100%, 42% 66%)",
+    }} animate={{
+      opacity: 1, scale: 1, rotate: 0,
+      clipPath: "polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)",
+    }} transition={{duration: reducedMotion ? 0 : 0.55, ease: "easeOut"}}>
       <div className="grid sm:grid-cols-[1fr_1fr]">
         <div className="grid min-h-40 place-items-center bg-[#dbddd0] sm:min-h-full">
           {image ? <img src={image} alt={title} onError={() => { setImage(""); setImageFailed(true); }} className="h-full max-h-[40dvh] w-full object-cover sm:max-h-none" /> :

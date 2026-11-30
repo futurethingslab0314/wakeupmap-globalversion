@@ -100,15 +100,17 @@ const Map: React.FC<MapProps> = ({
       return;
     }
     const flight = animate(0, 1, {
-      duration: 1.9,
+      duration: 5.2,
       ease: "linear",
       onUpdate: progress => {
-        const turn = Math.min(progress / 0.65, 1);
-        const ease = turn * turn * (3 - 2 * turn);
-        const zoom = Math.max(0, (progress - 0.65) / 0.35);
-        onRotationChange([start[0] + longitudeDelta * ease,
-          start[1] + (-flightLatitude - start[1]) * ease, start[2] * (1 - ease)]);
-        setMapScale(scale + (targetScale - scale) * zoom);
+        const spin = Math.min(progress / 0.62, 1);
+        const turn = Math.min(Math.max((progress - 0.62) / 0.18, 0), 1);
+        const zoom = Math.max((progress - 0.80) / 0.20, 0);
+        const turnEase = turn * turn * (3 - 2 * turn);
+        const zoomEase = zoom * zoom * (3 - 2 * zoom);
+        onRotationChange([start[0] + 360 * spin + longitudeDelta * turnEase,
+          start[1] + (-flightLatitude - start[1]) * turnEase, start[2] * (1 - turnEase)]);
+        setMapScale(scale + (targetScale - scale) * zoomEase);
       },
       onComplete: settle,
     });
@@ -672,20 +674,26 @@ const Map: React.FC<MapProps> = ({
           {arrivedAt === flightId && <Marker coordinates={[flightLongitude, flightLatitude]}>
             <circle r={getStableSvgSize(5, overlayScale)} fill="#00ff00" stroke="#111" />
             <foreignObject
-              x={-getStableSvgSize(82, overlayScale)} y={-getStableSvgSize(120, overlayScale)}
-              width={getStableSvgSize(164, overlayScale)} height={getStableSvgSize(120, overlayScale)}
+              x={-getStableSvgSize(92, overlayScale)} y={-getStableSvgSize(168, overlayScale)}
+              width={getStableSvgSize(184, overlayScale)} height={getStableSvgSize(192, overlayScale)}
             >
-              <div className="flex h-full items-end justify-center pb-4">
-                <motion.button type="button" onClick={journeyDestination.onOpen}
-                  initial={reducedMotion ? false : {opacity: 0, y: 40, rotate: -8, scale: 0.65}}
-                  animate={{opacity: 1, y: 0, rotate: -4, scale: 1}}
-                  transition={{duration: reducedMotion ? 0 : 0.42}}
-                  className="relative flex h-[74px] w-[140px] flex-col items-center justify-end gap-1 border border-black bg-[#fffdf4] p-2 text-xs font-bold shadow-[4px_4px_0_#171717] focus-visible:outline-2 focus-visible:outline-offset-2">
-                  <span aria-hidden="true" className="absolute inset-x-0 top-0 h-9 bg-[#dfdfd0]"
-                    style={{clipPath: "polygon(0 0, 100% 0, 50% 100%)"}} />
-                  <span aria-hidden="true" className="relative grid h-6 w-6 place-items-center rounded-full border border-black bg-[#00ff00]">✳</span>
-                  {language === "zh" ? "打開信封" : "Open envelope"}
-                </motion.button>
+              <div className="pointer-events-none flex h-full items-end justify-center pb-12">
+                <motion.div initial={reducedMotion ? false : {opacity: 0, x: -24, y: 62, rotate: -24, scale: 0.12}}
+                  animate={{opacity: 1, x: 0, y: 0, rotate: 0, scale: 1}}
+                  transition={{duration: reducedMotion ? 0 : 0.95, ease: "easeOut"}}>
+                  <motion.button type="button" onClick={journeyDestination.onOpen}
+                    animate={reducedMotion ? undefined : {y: [0, -9, 0], rotate: [0, 3, 0]}}
+                    transition={{duration: 2.25, repeat: Infinity, ease: "easeInOut"}}
+                    className="pointer-events-auto flex min-h-20 w-36 flex-col items-center justify-center gap-1 rounded-sm text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2">
+                    <svg aria-hidden="true" viewBox="0 0 104 68" className="h-14 w-24 drop-shadow-[2px_4px_0_#15151538]">
+                      <path d="M7 29 98 6 72 62 49 44 35 55 32 39Z" fill="#fffdf4" stroke="#151515" strokeWidth="2" strokeLinejoin="round" />
+                      <path d="M32 39 98 6 49 44 35 55Z" fill="#d8f3c6" stroke="#151515" strokeWidth="2" strokeLinejoin="round" />
+                    </svg>
+                    <span className="border border-black bg-[#fffdf4] px-2 py-1">
+                      {language === "zh" ? "打開明信片" : "Open postcard"}
+                    </span>
+                  </motion.button>
+                </motion.div>
               </div>
             </foreignObject>
           </Marker>}
