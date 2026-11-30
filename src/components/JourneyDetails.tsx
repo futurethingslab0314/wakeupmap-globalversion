@@ -18,10 +18,7 @@ function EventImage({event,userName,language}:{key?: string;event:JourneyEvent;u
     return ()=>{active=false;};
   },[event.id,userName,retry]);
   return <div className="space-y-2">
-    {url ? <figure>
-      <img className="max-h-80 w-full object-cover" src={url} alt={meal?.name || eventTitle(event, language)} />
-      <figcaption className="mt-1 text-xs text-gray-600">{language==="zh"?"生成示意圖":"Generated illustration"}</figcaption>
-    </figure> :
+    {url ? <img className="max-h-80 w-full object-cover" src={url} alt={meal?.name || eventTitle(event, language)} /> :
       failed ? <button type="button" className="underline text-xs" onClick={()=>{setFailed(false);setRetry(value=>value+1);}}>
         {language==="zh"?"重試圖片":"Retry image"}
       </button> : <p className="text-xs text-gray-500">{language==="zh"?"正在準備圖片…":"Preparing image…"}</p>}
@@ -70,13 +67,14 @@ function JourneyMap({anchor, events, event, language, onSelect}: {
     className={`w-full border border-black/15 ${event ? "aspect-[2/1]" : "aspect-[5/3]"}`} />;
 }
 
-function EventEntry({event, presses, anchor, userName, language, onTop}: {
+function EventEntry({event, presses, anchor, userName, language, timeZone, onTop}: {
   key?: string;
   event: JourneyEvent;
   presses: Journey["presses"];
   anchor: JourneyPoint;
   userName: string;
   language: UiLanguage;
+  timeZone?: string;
   onTop: () => void;
 }) {
   const entry = useRef<HTMLElement>(null);
@@ -93,8 +91,9 @@ function EventEntry({event, presses, anchor, userName, language, onTop}: {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const date = new Intl.DateTimeFormat(language === "zh" ? "zh-TW" : "en-GB", {
-    dateStyle: "short", timeStyle: "medium",
+  const date = timeZone && new Intl.DateTimeFormat("sv-SE", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
   });
 
   return <article ref={entry} id={`journey-event-${event.id}`} tabIndex={-1}
@@ -106,12 +105,12 @@ function EventEntry({event, presses, anchor, userName, language, onTop}: {
     <p className="leading-relaxed">{language === "en" ? event.storyEn || event.story : event.story}</p>
     <JourneyMap anchor={anchor} events={[event]} event={event} language={language} />
     {showImage && <EventImage event={event} userName={userName} language={language} />}
-    <div className="text-xs text-gray-600">
-      <p>{language === "zh" ? "實際按下時間" : "Actual press time"}</p>
+    {date && <div className="text-xs text-gray-600">
+      <p>{language === "zh" ? "偷看時間" : "Peek time"} · {timeZone}</p>
       {presses.map(press => <time key={press.id} dateTime={press.pressedAt} className="block">
-        {date.format(new Date(press.pressedAt))}
+        {date.format(new Date(press.pressedAt)).replaceAll("-", "/")}
       </time>)}
-    </div>
+    </div>}
     <button type="button" onClick={onTop} className="text-sm underline underline-offset-4">
       {language === "zh" ? "↑ 回到總覽地圖" : "↑ Back to route overview"}
     </button>
@@ -149,7 +148,7 @@ export default function JourneyDetails({journey, userName, language}: {
     </nav>}
     {newestFirst.map(event => <EventEntry key={event.id} event={event}
       presses={journey.presses.filter(press => press.eventId === event.id)}
-      anchor={anchor} userName={userName} language={language} onTop={() => jumpTo("journey-overview")} />)}
+      anchor={anchor} userName={userName} language={language} timeZone={journey.timeZone} onTop={() => jumpTo("journey-overview")} />)}
     {!journey.events.length && <p className="text-sm text-gray-600">
       {language === "zh" ? "今天還沒有查看事件。" : "No moments have been revealed today."}
     </p>}

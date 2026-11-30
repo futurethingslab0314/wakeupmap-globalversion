@@ -66,13 +66,17 @@ async function getWalkingRoute(from: JourneyPoint, to: JourneyPoint): Promise<Jo
   } catch { return []; }
 }
 
+function getJourneyTimeZone(record: NotionRecord, now: Date) {
+  return loadWorldCities(now.toISOString()).find(item =>
+    normalize(item.city) === normalize(record.city) && normalize(item.country) === normalize(record.country))?.timezone;
+}
+
 async function generateEvent(id: string, record: NotionRecord, now: Date, events: JourneyEvent[]): Promise<JourneyEvent> {
   const anchor: JourneyPoint = [record.latitude, record.longitude];
   if (!point(anchor)) throw Error("Awakening coordinates are missing");
-  const city = loadWorldCities(now.toISOString()).find(item =>
-    normalize(item.city) === normalize(record.city) && normalize(item.country) === normalize(record.country));
-  if (!city) throw Error("The awakening city has no local timezone");
-  const localTime = timeIn(now, city.timezone);
+  const timeZone = getJourneyTimeZone(record, now);
+  if (!timeZone) throw Error("The awakening city has no local timezone");
+  const localTime = timeIn(now, timeZone);
   const previous = events.at(-1);
   const frequent = Boolean(previous && now.getTime() - Date.parse(previous.pressedAt) < 30_000);
   const location = !previous || (!frequent && previous.localTime.slice(0, 2) !== localTime.slice(0, 2))
@@ -90,7 +94,7 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
   });
   const routeWork = getWalkingRoute(previous?.point || anchor, stop.point);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。地標必須用提供的真實地標，不可編造店名。每次事件的動作和情節須有別於 alreadySeen。同時提供忠實自然的英文標題和故事，英文須與中文描述同一個事件，保留相同地標、動作和細節。僅輸出 JSON：{"title":"繁體中文短標題","story":"繁體中文故事","titleEn":"English title","storyEn":"English story","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat);
+    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。中英文故事皆以旅人第一人稱「我」／“I”敘述，只寫我做了什麼、看見什麼或怎麼感受。不得明說或暗示敘事者的性別、年齡、人種或族裔，避免用稱謂、身體特徵或人生階段暗示身分。地標必須用提供的真實地標，不可編造店名。每次事件的動作和情節須有別於 alreadySeen。同時提供忠實自然的英文標題和故事，英文須與中文描述同一個事件，保留相同地標、動作和細節。僅輸出 JSON：{"title":"繁體中文短標題","story":"繁體中文故事","titleEn":"English title","storyEn":"English story","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat);
     const parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
     if (!notBlank(parsed.title) || !notBlank(parsed.story) || !notBlank(parsed.titleEn) || !notBlank(parsed.storyEn) || events.some(event =>
       normalize(event.title) === normalize(parsed.title) || normalize(event.story) === normalize(parsed.story))) continue;
@@ -131,7 +135,7 @@ export default async function handler(request: {method?: string; body?: Record<s
     const store = createJourneyStore(record.id);
     if (action === "read") {
       const {state} = await store.read();
-      return response.status(200).json({ok: true, record, events: state.events, presses: state.presses});
+      return response.status(200).json({ok: true, record, timeZone: getJourneyTimeZone(record, now), events: state.events, presses: state.presses});
     }
     if (action === "meal-image" || action === "event-image") {
       const {state} = await store.read();
@@ -176,7 +180,7 @@ export default async function handler(request: {method?: string; body?: Record<s
         return event;
       });
     return response.status(result.pending ? 202 : 200).json({
-      ok: true, record, events: result.state.events, presses: result.state.presses, event: result.event,
+      ok: true, record, timeZone: getJourneyTimeZone(record, now), events: result.state.events, presses: result.state.presses, event: result.event,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

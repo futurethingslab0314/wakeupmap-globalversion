@@ -18,6 +18,7 @@ export type JourneyEvent = {
 };
 export type JourneyPress = { id: string; eventId: string; pressedAt: string };
 export type Journey = {
+  timeZone?: string;
   record: import("./types").NotionRecord | null;
   events: JourneyEvent[];
   presses: JourneyPress[];
