@@ -139,11 +139,27 @@ export default async function handler(request: {method?: string; body?: Record<s
         return response.status(404).json({error: "Journey image not found"});
       }
       stage = "image";
-      const prompt = event.meal
-        ? `Editorial photorealistic food photograph of ${event.meal.name} in ${record.city}, plated as a single meal. Natural light, no text or people.`
-        : `Create a photo-style illustration for a fictional travel diary. Use this location and moment as reference: ${JSON.stringify({
-            city: record.city, place: event.place, time: event.localTime, title: event.title, story: event.story,
-          })}. A candid street-level view, with the scene in focus, natural light and no readable text.`;
+      const snapshots = [
+        "Quick off-center framing, as if the phone came out for just a second.",
+        "A soft, small sliver of the photographer’s fingertip accidentally intrudes at one corner.",
+        "A candid street glimpse from the traveler’s eye level. If passersby fit the scene, catch them mid-stride, from the side or back, with no one posing.",
+        "Slightly tilted framing or a casually cropped foreground, as if taken while walking.",
+        "An ordinary handheld snapshot with natural available light and a little empty space.",
+        "A close, casual detail the traveler noticed, with the surroundings partly in frame.",
+      ];
+      const snapshot = snapshots[parseInt(event.id.replaceAll("-", "").slice(-2), 16) % snapshots.length]
+        ?? snapshots[0];
+      const prompt = [
+        "Create one photorealistic phone snapshot for a fictional traveler’s diary, as if the traveler took it in the moment.",
+        "Pick one concrete thing described in the entry. Match the event’s place, local time, lighting and action. Let small oddities stay understated.",
+        "Use everyday colors and unpolished framing. Avoid studio styling, travel-poster composition, filters, borders and added captions.",
+        event.meal ? "Show the named dish as it was served or carried in this scene, with its everyday surroundings." : "",
+        snapshot,
+        JSON.stringify({
+          city: record.city, place: event.place, localTime: event.localTime,
+          title: event.title, story: event.story, dish: event.meal?.name,
+        }),
+      ].filter(Boolean).join("\n");
       const imageUrl = await store.mealImage(event.id, () => callOpenAIImage(prompt));
       return response.status(imageUrl ? 200 : 202).json({ok: true, imageUrl});
     }
