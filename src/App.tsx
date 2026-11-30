@@ -1216,22 +1216,21 @@ export default function App() {
                 </div>
               </div>
 
-              <p className="mb-3 font-mono text-[10px] text-gray-500 lg:hidden">{language === "zh" ? "左右滑動表格，查看實際位置與距離。" : "Swipe the table to see actual positions and distances."}</p>
+              <p className="mb-3 font-mono text-[10px] text-gray-500 lg:hidden">{language === "zh" ? "左右滑動表格，查看完整日誌。" : "Swipe the table to see the full journal."}</p>
               <div className="flex-1 relative overflow-hidden group/scroll">
                 <div
                   className="absolute inset-0 overflow-y-auto custom-scrollbar lg:pr-6"
                   style={{ paddingBottom: "calc(var(--safe-bottom) + var(--mobile-footer-height) + 24px)" }}
                 >
                   <div className="-mx-5 overflow-x-auto px-5 lg:mx-0 lg:px-0">
-                    <table className="min-w-[880px] w-full text-left font-mono text-[11px]">
+                    <table className="min-w-[740px] w-full text-left font-mono text-[11px]">
                       <thead>
                         <tr className="border-b border-black/10 text-gray-400 uppercase tracking-widest">
                           <th className="py-6 px-4 font-medium">{text.date}</th>
                           <th className="py-6 px-4 font-medium">{language === "zh" ? "預約甦醒位置" : "Reserved position"}</th>
                           <th className="py-6 px-4 font-medium">{language === "zh" ? "實際甦醒位置" : "Actual position"}</th>
-                          <th className="py-6 px-4 font-medium">{language === "zh" ? "距離" : "Distance"}</th>
-                          <th className="py-6 px-4 font-medium">{language === "zh" ? "狀態／問候" : "Status / Greeting"}</th>
-                          <th className="py-6 px-4 font-medium">{text.action}</th>
+                          <th className="py-6 px-4 font-medium">{text.greeting}</th>
+                          <th className="py-6 px-4 font-medium">{text.journalColumn}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-black/5">

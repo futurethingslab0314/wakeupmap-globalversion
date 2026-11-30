@@ -18,11 +18,11 @@ test('pending journal entry shows reserved city and awaiting state rather than a
  const html=renderToStaticMarkup(<table><tbody><JournalRecordRow record={target} language="zh" highlighted={false} onHover={()=>{}} onSelect={()=>{}}/></tbody></table>);
  assert.match(html,/迪拜/);assert.match(html,/待甦醒/);assert.doesNotMatch(html,/0\.0 km/);
 });
-test('completed journal row uses reserved-city date and includes both cities, exact button time and distance',()=>{
- const record:NotionRecord={...target,id:'wake',mapPointKind:undefined,city:'Muscat',city_zh:'馬斯喀特',wakeTargetCityZh:'迪拜',wakeEventId:'e',recordedAtDate:'2026-11-22',wakePressedAt:'2026-11-21T04:01:05Z',wakeTimeZone:'Asia/Taipei',wakeDistanceKm:0};
+test('completed journal row uses reserved-city date and includes both cities, exact button time and the local greeting',()=>{
+ const record:NotionRecord={...target,id:'wake',mapPointKind:undefined,city:'Muscat',city_zh:'馬斯喀特',wakeTargetCityZh:'迪拜',wakeEventId:'e',recordedAtDate:'2026-11-22',wakePressedAt:'2026-11-21T04:01:05Z',wakeTimeZone:'Asia/Taipei',wakeDistanceKm:0,greeting:'صباح الخير'};
  const html=renderToStaticMarkup(<table><tbody><JournalRecordRow record={record} language="zh" highlighted={false} onHover={()=>{}} onSelect={()=>{}}/></tbody></table>);
  assert.match(html,/2026-11-21/);assert.doesNotMatch(html,/2026-11-22/);
- assert.match(html,/迪拜/);assert.match(html,/馬斯喀特/);assert.match(html,/12:01:05/);assert.match(html,/0\.0 km/);
+ assert.match(html,/迪拜/);assert.match(html,/馬斯喀特/);assert.match(html,/12:01:05/);assert.match(html,/صباح الخير/);assert.doesNotMatch(html,/0\.0 km|已確認醒來/);
 });
 test('reservation details explain 08:00, account and pending acknowledgement without a breakfast placeholder',()=>{
  const html=renderToStaticMarkup(<ReservationDetails record={target} language="zh"/>);
