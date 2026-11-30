@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { normalizePage } from "./notion-data.js";
 import { callOpenAIText, loadWorldCities } from "./wake-up-now.js";
 import { callOpenAIImage } from "./wake-up-image.js";
@@ -119,7 +118,7 @@ export default async function handler(request: {method?: string; body?: Record<s
   response.setHeader?.("Cache-Control", "no-store");
   if (request.method !== "POST") return response.status(405).json({error: "Method Not Allowed"});
   const {userName, action, requestId, eventId} = request.body || {};
-  if (!notBlank(userName) || !["read", "peek", "meal-image", "event-image", "repair-abbottabad"].includes(String(action))) {
+  if (!notBlank(userName) || !["read", "peek", "meal-image", "event-image"].includes(String(action))) {
     return response.status(400).json({error: "Missing journey user or action"});
   }
   const apiKey = process.env.NOTION_API_KEY, databaseId = process.env.NOTION_DATABASE_ID;
@@ -137,39 +136,6 @@ export default async function handler(request: {method?: string; body?: Record<s
     const record = normalizePage(row);
     stage = "storage";
     const store = createJourneyStore(record.id);
-    if (action === "repair-abbottabad") {
-      const authorization = request.headers?.authorization;
-      const digest = createHash("sha256").update(typeof authorization === "string" ? authorization.replace(/^Bearer /, "") : "").digest();
-      if (!timingSafeEqual(digest, Buffer.from("7874edf64fb544e16a29561e8ce9544f1be44a6678be9fe89f0961f3b2e5799a", "hex")) || userName !== "YuPie" || record.city.toLowerCase() !== "abbottabad") {
-        return response.status(404).json({error: "Not found"});
-      }
-      const id = "0cb10ce2-e09c-46af-b1da-5545d4c736f0";
-      const original = (await store.read()).state.events.find(event => event.id === id && event.localTime === "13:38");
-      if (!original) return response.status(404).json({error: "Event not found"});
-      if (original.imageRevision) return response.status(200).json({ok: true, event: original});
-      stage = "repair-story";
-      const copy = JSON.parse(await callOpenAIText(
-        "依真實地標 Abbottabad Hockey Stadium 寫 60 至 100 字的繁體中文虛構旅人日記，以及忠實自然的英文版本。時間為巴基斯坦當地 13:38，白天午後。只描述我在球場外公共道路上的日常小事，以第一人稱我／I 呈現，不暗示旅人性別、年齡或族裔。不寫夕陽、暮色、夜晚，不聲稱當日天氣，不杜撰附近建築、店家、設施或活動。提供中英文標題與故事，meal 設為 null。", sceneFormat));
-      if (![copy.title, copy.story, copy.titleEn, copy.storyEn].every(notBlank)) throw Error("Missing bilingual story");
-      const replacement = {...original, title: copy.title, story: copy.story,
-        titleEn: copy.titleEn, storyEn: copy.storyEn, imageRevision: "afternoon"};
-      stage = "repair-image";
-      const image = await store.mealImage(id + "-afternoon", () => callOpenAIImage(
-        "A candid imperfect handheld phone photograph to match this fictional diary: " + copy.storyEn
-        + " Location: outside Abbottabad Hockey Stadium, Abbottabad, Pakistan. 13:38 afternoon daylight, no dusk or sunset. Everyday colors and casual off-center framing, no staged subjects or readable text."));
-      if (!image) return response.status(202).json({ok: true, pending: true});
-      stage = "repair-save";
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const {state, tag} = await store.read();
-        const current = state.events.find(event => event.id === id);
-        if (current?.imageRevision) return response.status(200).json({ok: true, event: current});
-        if (current?.title !== original.title) return response.status(409).json({error: "Event changed"});
-        if (await store.save({...state, events: state.events.map(event => event.id === id ? replacement : event)}, tag)) {
-          return response.status(200).json({ok: true, event: replacement, image});
-        }
-      }
-      throw Error("Event update conflicted");
-    }
     if (action === "read") {
       const {state} = await store.read();
       return response.status(200).json({ok: true, record, events: state.events, presses: state.presses});
