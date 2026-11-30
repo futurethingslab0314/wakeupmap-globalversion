@@ -22,8 +22,8 @@ window.addEventListener('message',({origin,source,data})=>{
     activeId:event.id,
     openActive:!overview,
     autoPan:overview,
+    ordered:overview,
     groupLabel:count=>language==="zh"?`展開 ${count} 個偷看節點`:`Expand ${count} moments`,
-    jumpLabel:overview?(language==="zh"?"看這一段":"Read this entry"):undefined,
     onSelect:id=>parent.postMessage({type:"journey-map-select",id},location.origin),
   });
 });
