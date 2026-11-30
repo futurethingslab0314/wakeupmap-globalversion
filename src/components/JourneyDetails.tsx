@@ -120,6 +120,7 @@ export default function JourneyDetails({journey, userName, language}: {
 }) {
   if (!journey.record) return null;
   const anchor: JourneyPoint = [journey.record.latitude, journey.record.longitude];
+  const newestFirst = [...journey.events].reverse();
   function jumpTo(id: string) {
     const target = document.getElementById(id);
     target?.focus({preventScroll: true});
@@ -137,13 +138,13 @@ export default function JourneyDetails({journey, userName, language}: {
       onSelect={id => jumpTo(`journey-event-${id}`)} />
     {journey.events.length > 1 && <nav className="flex flex-wrap gap-x-4 gap-y-2"
       aria-label={language === "zh" ? "跳到事件" : "Jump to a moment"}>
-      {journey.events.map(event => <button key={event.id} type="button"
+      {newestFirst.map(event => <button key={event.id} type="button"
         className="py-1 text-sm underline underline-offset-4"
         onClick={() => jumpTo(`journey-event-${event.id}`)}>
         {event.localTime} · {event.place}
       </button>)}
     </nav>}
-    {journey.events.map(event => <EventEntry key={event.id} event={event}
+    {newestFirst.map(event => <EventEntry key={event.id} event={event}
       presses={journey.presses.filter(press => press.eventId === event.id)}
       anchor={anchor} userName={userName} language={language} onTop={() => jumpTo("journey-overview")} />)}
     {!journey.events.length && <p className="text-sm text-gray-600">
