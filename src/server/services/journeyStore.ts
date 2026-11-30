@@ -15,15 +15,23 @@ export function createJourneyStore(recordId: string) {
     async read(): Promise<{state: JourneyState; tag?: string}> {
       const response = await request("GET", prefix + "/state.json");
       if (response.status === 404) return {state: {events: [], presses: []}};
+      if (!response.ok) throw Error(`Journey storage read failed (${response.status})`);
       const tag = response.headers.get("etag");
-      if (!response.ok || !tag) throw Error("Journey storage could not be read");
-      return {state: await response.json(), tag};
+      if (!tag) throw Error("Journey storage response omitted the ETag");
+      const strongTag = tag.replace(/^W\//, "");
+      return {state: await response.json(), tag: strongTag.startsWith('"') ? strongTag : `"${strongTag}"`};
     },
     async save(state: JourneyState, tag?: string) {
       for (let attempt = 0; attempt < 5; attempt++) {
         const response = await request("PUT", prefix + "/state.json", Buffer.from(JSON.stringify(state)), "application/json",
           tag ? {"if-match": tag} : {"if-none-match": "*"});
-        if ([409, 412].includes(response.status)) return false;
+        if (response.status === 412) return false;
+        if (response.status === 409) {
+          const failure = await response.text();
+          const code = /<Code>([A-Za-z]+)<\/Code>/.exec(failure)?.[1] || "Conflict";
+          if (code !== "ConditionalRequestConflict") throw Error(`Journey storage write failed (409) [${code}]`);
+          return false;
+        }
         if (response.ok) return true;
         if (![429, 503].includes(response.status) || attempt === 4) {
           throw Error(`Journey storage write failed (${response.status})`);
@@ -86,7 +94,7 @@ export async function recordJourneyPress(store: JourneyStore, press: {id: string
     const completed = await finishJourneyPress(store, id, event);
     return {state: completed, event, pending: false};
   }
-  throw Error("Journey is busy");
+  throw Error("Journey storage write failed (412) [PreconditionFailed]");
 }
 
 async function finishJourneyPress(store: JourneyStore, id: string, event?: JourneyEvent) {

@@ -157,8 +157,9 @@ export default async function handler(request: {method?: string; body?: Record<s
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const upstreamStatus = /(?:failed|request failed)[: (]+(\d{3})/.exec(message)?.[1];
-    console.error("Journey request failed", {stage, upstreamStatus, type: (error as Error).name});
+    const storageCode = /\[([A-Za-z]+)\]$/.exec(message)?.[1];
+    console.error("Journey request failed", {stage, upstreamStatus, storageCode, type: (error as Error).name});
 
-    return response.status(502).json({error: "Journey temporarily unavailable", stage, ...(upstreamStatus ? {upstreamStatus} : {})});
+    return response.status(502).json({error: "Journey temporarily unavailable", stage, ...(upstreamStatus ? {upstreamStatus} : {}), ...(storageCode ? {storageCode} : {})});
   }
 }
