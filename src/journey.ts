@@ -8,6 +8,8 @@ export type JourneyEvent = {
   route: JourneyPoint[];
   story: string;
   title: string;
+  titleEn?: string;
+  storyEn?: string;
   meal?: {
     name: string;
     ingredients: string[];

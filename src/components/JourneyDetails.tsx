@@ -3,6 +3,9 @@ import type {Journey, JourneyEvent, JourneyPoint} from "../journey";
 import type {UiLanguage} from "../i18n";
 import {getJourneyEventImage} from "../services/journey";
 
+const eventTitle = (event: JourneyEvent, language: UiLanguage) =>
+  language === "en" ? event.titleEn || event.title : event.title;
+
 function EventImage({event,userName,language}:{key?: string;event:JourneyEvent;userName:string;language:UiLanguage}) {
   const [url,setUrl]=useState("");
   const [failed,setFailed]=useState(false);
@@ -16,7 +19,7 @@ function EventImage({event,userName,language}:{key?: string;event:JourneyEvent;u
   },[event.id,userName,retry]);
   return <div className="space-y-2">
     {url ? <figure>
-      <img className="max-h-80 w-full object-cover" src={url} alt={meal?.name || event.title} />
+      <img className="max-h-80 w-full object-cover" src={url} alt={meal?.name || eventTitle(event, language)} />
       <figcaption className="mt-1 text-xs text-gray-600">{language==="zh"?"生成示意圖":"Generated illustration"}</figcaption>
     </figure> :
       failed ? <button type="button" className="underline text-xs" onClick={()=>{setFailed(false);setRetry(value=>value+1);}}>
@@ -43,12 +46,12 @@ function JourneyMap({anchor, events, event, language, onSelect}: {
   const notify = () => iframe.current?.contentWindow?.postMessage({
     type: "journey-map",
     anchor,
-    events,
+    events: events.map(item => ({...item, title: eventTitle(item, language)})),
     eventId: event?.id,
     mode: event ? "event" : "overview",
   }, window.location.origin);
 
-  useEffect(notify, [anchor, events, event]);
+  useEffect(notify, [anchor, events, event, language]);
   useEffect(() => {
     if (!onSelect) return;
     function select({origin, source, data}: MessageEvent) {
@@ -98,9 +101,9 @@ function EventEntry({event, presses, anchor, userName, language, onTop}: {
     className="scroll-mt-6 space-y-4 border-t border-black/20 py-7">
     <header>
       <p className="font-mono text-xs text-gray-600"><time>{event.localTime}</time> · {event.place}</p>
-      <h3 className="mt-2 text-2xl font-semibold">{event.title}</h3>
+      <h3 className="mt-2 text-2xl font-semibold">{eventTitle(event, language)}</h3>
     </header>
-    <p className="leading-relaxed">{event.story}</p>
+    <p className="leading-relaxed">{language === "en" ? event.storyEn || event.story : event.story}</p>
     <JourneyMap anchor={anchor} events={[event]} event={event} language={language} />
     {showImage && <EventImage event={event} userName={userName} language={language} />}
     <div className="text-xs text-gray-600">

@@ -12,10 +12,10 @@ const point = (value: unknown): value is JourneyPoint => Array.isArray(value) &&
 const sceneFormat = {
   type: "json_schema" as const, name: "journey_scene", strict: true,
   schema: {type:"object",additionalProperties:false,
-    properties:{title:{type:"string"},story:{type:"string"},meal:{type:["object","null"],
+    properties:{title:{type:"string"},story:{type:"string"},titleEn:{type:"string"},storyEn:{type:"string"},meal:{type:["object","null"],
       additionalProperties:false,properties:{name:{type:"string"},ingredients:{type:"array",items:{type:"string"}},
         steps:{type:"array",items:{type:"string"}}},required:["name","ingredients","steps"]}},
-    required:["title","story","meal"]},
+    required:["title","story","titleEn","storyEn","meal"]},
 };
 const normalize = (value: string) => value.trim().toLowerCase().replace(/[\s_-]+/g, "");
 const timeIn = (time: Date, zone: string) => new Intl.DateTimeFormat("en-GB", {
@@ -90,9 +90,9 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
   });
   const routeWork = getWalkingRoute(previous?.point || anchor, stop.point);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。地標必須用提供的真實地標，不可編造店名。每次事件的動作和情節須有別於 alreadySeen。僅輸出 JSON：{"title":"一句短句","story":"故事","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat);
+    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。地標必須用提供的真實地標，不可編造店名。每次事件的動作和情節須有別於 alreadySeen。同時提供忠實自然的英文標題和故事，英文須與中文描述同一個事件，保留相同地標、動作和細節。僅輸出 JSON：{"title":"繁體中文短標題","story":"繁體中文故事","titleEn":"English title","storyEn":"English story","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat);
     const parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
-    if (!notBlank(parsed.title) || !notBlank(parsed.story) || events.some(event =>
+    if (!notBlank(parsed.title) || !notBlank(parsed.story) || !notBlank(parsed.titleEn) || !notBlank(parsed.storyEn) || events.some(event =>
       normalize(event.title) === normalize(parsed.title) || normalize(event.story) === normalize(parsed.story))) continue;
     const candidate = parsed.meal;
     const validMeal = includeMeal && candidate && notBlank(candidate.name) && Array.isArray(candidate.ingredients)
@@ -100,6 +100,7 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
       && Array.isArray(candidate.steps) && candidate.steps.length && candidate.steps.every(notBlank);
     return {id, pressedAt: now.toISOString(), localTime, place: stop.place, point: stop.point,
       route: await routeWork, title: parsed.title.trim(), story: parsed.story.trim(),
+      titleEn: parsed.titleEn.trim(), storyEn: parsed.storyEn.trim(),
       ...(validMeal ? {meal: {name: candidate.name, ingredients: candidate.ingredients, steps: candidate.steps}} : {})};
   }
   throw Error("No new journey event was generated");
