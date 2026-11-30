@@ -25,6 +25,8 @@ import { soundService } from "../services/soundService";
 import ReservationMapLayer from "./ReservationMapLayer";
 import type { WakeMapFilter } from "../reservationMap";
 
+const clampMapScale = (scale: number) => Math.max(160, Math.min(scale, 2560));
+
 const geoUrl = "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json";
 
 interface MapProps {
@@ -69,8 +71,9 @@ const Map: React.FC<MapProps> = ({
   const focusRecords = useMemo(() => [...records, ...visibleTargets], [records, visibleTargets]);
   const [isDragging, setIsDragging] = useState(false);
   const [lastMousePos, setLastMousePos] = useState<{ x: number; y: number } | null>(null);
-  const [lastTouchPos, setLastTouchPos] = useState<{ x: number; y: number } | null>(null);
-  const [lastPinchDist, setLastPinchDist] = useState<number | null>(null);
+  const touchPosition = useRef<{x: number; y: number} | null>(null);
+  const pinchDistance = useRef<number | null>(null);
+  const touchCount = useRef(0);
   const [mapScale, setMapScale] = useState(320);
   const [viewportSize, setViewportSize] = useState({ width: 800, height: 600 });
   const containerRef = useRef<HTMLDivElement>(null);
@@ -116,6 +119,45 @@ const Map: React.FC<MapProps> = ({
     });
     return () => flight.stop();
   }, [flightId, flightLatitude, flightLongitude, onRotationChange, reducedMotion]);
+
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    let safariScale: number | undefined;
+
+    function handleWheel(event: WheelEvent) {
+      const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
+      const delta = event.deltaY * units;
+      if (!delta) return;
+      event.preventDefault();
+      if (flightId || safariScale !== undefined) return;
+      const sensitivity = event.ctrlKey ? 0.01 : 0.0018;
+      const step = Math.max(-0.25, Math.min(0.25, -delta * sensitivity));
+      setMapScale(current => clampMapScale(current * Math.exp(step)));
+    }
+
+    function trackpadGesture(event: Event) {
+      event.preventDefault();
+      if (event.type === "gestureend") {
+        safariScale = undefined;
+        return;
+      }
+      if (flightId || touchCount.current > 0) return;
+      const scale = (event as Event & {scale?: number}).scale;
+      if (!scale || !Number.isFinite(scale)) return;
+      const ratio = scale / (safariScale ?? 1);
+      safariScale = scale;
+      setMapScale(current => clampMapScale(current * ratio));
+    }
+
+    const gestures = ["gesturestart", "gesturechange", "gestureend"];
+    element.addEventListener("wheel", handleWheel, {passive: false});
+    for (const type of gestures) element.addEventListener(type, trackpadGesture, {passive: false});
+    return () => {
+      element.removeEventListener("wheel", handleWheel);
+      for (const type of gestures) element.removeEventListener(type, trackpadGesture);
+    };
+  }, [flightId]);
 
   // Center on the selected record, or the most recent record by recordedAtDate.
   const focusedRecordId = React.useMemo(() => {
@@ -172,44 +214,36 @@ const Map: React.FC<MapProps> = ({
     setLastMousePos(null);
   };
 
-  // Touch event handlers for mobile
-  const getTouchDistance = (t1: React.Touch, t2: React.Touch) => {
-    return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-  };
+  function trackTouches(event: React.TouchEvent) {
+    const {touches} = event;
+    touchCount.current = touches.length;
+    touchPosition.current = touches.length === 1
+      ? {x: touches[0].clientX, y: touches[0].clientY}
+      : null;
+    pinchDistance.current = touches.length === 2
+      ? Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY)
+      : null;
+  }
 
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length === 1) {
-      setLastTouchPos({ x: e.touches[0].clientX, y: e.touches[0].clientY });
-    } else if (e.touches.length === 2) {
-      setLastTouchPos(null);
-      setLastPinchDist(getTouchDistance(e.touches[0], e.touches[1]));
-    }
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    e.preventDefault();
-    if (e.touches.length === 1 && lastTouchPos) {
-      const dx = e.touches[0].clientX - lastTouchPos.x;
-      const dy = e.touches[0].clientY - lastTouchPos.y;
-      const sensitivity = 0.4;
+  function handleTouchMove(event: React.TouchEvent) {
+    const {touches} = event;
+    const previousPosition = touchPosition.current;
+    const previousDistance = pinchDistance.current;
+    trackTouches(event);
+    const position = touchPosition.current;
+    const distance = pinchDistance.current;
+    if (distance && previousDistance) {
+      setMapScale(current => clampMapScale(current * distance / previousDistance));
+    } else if (touches.length === 1 && position && previousPosition) {
+      const dx = position.x - previousPosition.x;
+      const dy = position.y - previousPosition.y;
       onRotationChange([
-        rotation[0] + dx * sensitivity,
-        rotation[1] - dy * sensitivity,
-        rotation[2]
+        rotation[0] + dx * 0.4,
+        rotation[1] - dy * 0.4,
+        rotation[2],
       ]);
-      setLastTouchPos({ x: e.touches[0].clientX, y: e.touches[0].clientY });
-    } else if (e.touches.length === 2 && lastPinchDist !== null) {
-      const dist = getTouchDistance(e.touches[0], e.touches[1]);
-      const scaleFactor = dist / lastPinchDist;
-      setMapScale(prev => Math.max(160, Math.min(prev * scaleFactor, 2560)));
-      setLastPinchDist(dist);
     }
-  };
-
-  const handleTouchEnd = () => {
-    setLastTouchPos(null);
-    setLastPinchDist(null);
-  };
+  }
 
   const sortedRecords = useMemo(() => {
     return getRecordsSortedByRecordedAt(records);
@@ -352,9 +386,10 @@ const Map: React.FC<MapProps> = ({
       onMouseMove={flightId ? undefined : handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
-      onTouchStart={flightId ? undefined : handleTouchStart}
+      onTouchStart={trackTouches}
       onTouchMove={flightId ? undefined : handleTouchMove}
-      onTouchEnd={handleTouchEnd}
+      onTouchEnd={trackTouches}
+      onTouchCancel={trackTouches}
     >
       <ComposableMap
         projection="geoOrthographic"
