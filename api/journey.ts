@@ -22,21 +22,34 @@ const timeIn = (time: Date, zone: string) => new Intl.DateTimeFormat("en-GB", {
   timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 }).format(time);
 
-async function getLandmark(center: JourneyPoint, used: JourneyEvent[]) {
-  const query = `[out:json][timeout:5];nwr(around:2200,${center[0]},${center[1]})["name"]["tourism"~"^(attraction|museum|gallery|viewpoint)$"];out center 32;`;
-  const url = new URL(process.env.WAKEUPMAP_OVERPASS_URL || "https://overpass.private.coffee/api/interpreter");
-  url.searchParams.set("data", query);
-  try {
-    const response = await fetch(url, {signal: AbortSignal.timeout(6500)});
-    if (!response.ok) return;
-    const data = await response.json();
-    for (const entry of data.elements || []) {
-      const p = [entry.lat ?? entry.center?.lat, entry.lon ?? entry.center?.lon];
-      const name = entry.tags?.["name:zh"] || entry.tags?.name;
-      if (point(p) && notBlank(name) && !used.some(event => event.place === name)) return {point: p, place: name.trim()};
+async function getLandmark(center: JourneyPoint, used: JourneyEvent[], city: string) {
+  const known = new Set([city, ...used.map(event => event.place)].map(normalize));
+  function pick(rows: Array<{point: unknown; name: unknown}>) {
+    for (const {point: coordinates, name} of rows) {
+      if (point(coordinates) && notBlank(name) && !known.has(normalize(name))) return {point: coordinates, place: name.trim()};
     }
+    throw Error("No unvisited nearby landmark");
+  }
+  const query = `[out:json][timeout:4];node(around:1600,${center[0]},${center[1]})["name"]["tourism"~"^(attraction|museum|gallery|viewpoint)$"];out 16;`;
+  const osm = new URL(process.env.WAKEUPMAP_OVERPASS_URL || "https://overpass.private.coffee/api/interpreter");
+  osm.searchParams.set("data", query);
+  const wiki = new URL("https://en.wikipedia.org/w/api.php");
+  wiki.search = new URLSearchParams({action:"query", list:"geosearch", gscoord:center.join("|"), gsradius:"1600", gslimit:"16", format:"json"}).toString();
+  const read = async (url: URL) => {
+    const response = await fetch(url, {headers: {"User-Agent": "WakeUpMap/1.0 (https://wakeupmap-globalversion.vercel.app)"},
+      signal: AbortSignal.timeout(6000)});
+    if (!response.ok) throw Error("Landmark provider unavailable");
+    return response.json();
+  };
+  try {
+    return await Promise.any([
+      read(osm).then(data => pick((data.elements || []).map((entry: {lat: number; lon: number; tags?: Record<string, string>}) =>
+        ({point:[entry.lat, entry.lon],name:entry.tags?.["name:zh"] || entry.tags?.name})))),
+      read(wiki).then(data => pick((data.query?.geosearch || []).map((entry: {lat: number; lon: number; title: string}) =>
+        ({point:[entry.lat, entry.lon],name:entry.title})))),
+    ]);
   } catch {
-    // A city pin remains usable when the external landmark provider times out.
+    // A city pin remains usable when both landmark providers are unavailable.
   }
 }
 
@@ -63,7 +76,7 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
   const previous = events.at(-1);
   const frequent = Boolean(previous && now.getTime() - Date.parse(previous.pressedAt) < 30_000);
   const location = !previous || (!frequent && previous.localTime.slice(0, 2) !== localTime.slice(0, 2))
-    ? await getLandmark(anchor, events) : undefined;
+    ? await getLandmark(anchor, events, record.city) : undefined;
   const stop = location || previous || {point: anchor, place: record.city_zh || record.city};
   const hour = Number(localTime.slice(0, 2));
   const isMeal = (value: number) => value >= 18 && value <= 21 ? "晚餐" : value >= 11 && value <= 13 ? "午餐" : "";
