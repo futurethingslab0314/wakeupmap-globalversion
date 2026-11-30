@@ -124,9 +124,15 @@ function EventEntry({event, presses, anchor, userName, language, onTop}: {
   </article>;
 }
 
-export default function JourneyDetails({journey, userName, language}: {
-  journey: Journey; userName: string; language: UiLanguage;
+export default function JourneyDetails({journey, userName, language, entryId}: {
+  journey: Journey; userName: string; language: UiLanguage; entryId?: string;
 }) {
+  useEffect(() => {
+    if (!entryId) return;
+    const target = document.getElementById(`journey-event-${entryId}`);
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: "start", behavior: "instant"});
+  }, [entryId]);
   if (!journey.record) return null;
   const anchor: JourneyPoint = [journey.record.latitude, journey.record.longitude];
   const newestFirst = [...journey.events].reverse();

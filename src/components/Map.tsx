@@ -18,7 +18,7 @@ import {
 import { getMapOverlayScale, getStableSvgSize, normalizeViewportSize } from "../mapOverlayScale";
 import { getGreetingBubbleHitArea, getMarkerLabelHitArea, getWakeupBubbleHitArea } from "../mapHitTargets";
 import { buildVisibleLiftedArcSegments, toSvgPath } from "../mapArcs";
-import { motion } from "motion/react";
+import { animate, motion, useReducedMotion } from "motion/react";
 import { geoOrthographic } from "d3-geo";
 import { soundService } from "../services/soundService";
 
@@ -41,6 +41,8 @@ interface MapProps {
   highlightedIds?: string[];
   isWakeupMode?: boolean;
   todayRecords?: NotionRecord[];
+  journeyDestination?: { id: string; point: [number, number]; onOpen: () => void };
+  preserveJourneyView?: boolean;
   onSelectGroup?: (records: NotionRecord[]) => void;
 }
 
@@ -57,6 +59,7 @@ const Map: React.FC<MapProps> = ({
   isWakeupMode = false,
   todayRecords = [],
   onSelectGroup,
+  journeyDestination, preserveJourneyView,
 }: MapProps) => {
   const records = useMemo(() => layerFilter === "reservations" ? [] : actualRecords, [actualRecords, layerFilter]);
   const latestRecordId = useMemo(() => getLatestRecord(actualRecords)?.id, [actualRecords]);
@@ -72,6 +75,46 @@ const Map: React.FC<MapProps> = ({
   const [viewportSize, setViewportSize] = useState({ width: 800, height: 600 });
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const reducedMotion = useReducedMotion();
+  const [arrivedAt, setArrivedAt] = useState<string>();
+  const camera = useRef({rotation, scale: mapScale});
+  camera.current = {rotation, scale: mapScale};
+  const flightId = journeyDestination?.id;
+  const flightLatitude = journeyDestination?.point[0];
+  const flightLongitude = journeyDestination?.point[1];
+
+  useEffect(() => {
+    setArrivedAt(undefined);
+    if (!flightId || flightLatitude === undefined || flightLongitude === undefined) return;
+    const {rotation: start, scale} = camera.current;
+    const targetLongitude = -flightLongitude;
+    const longitudeDelta = ((targetLongitude - start[0] + 540) % 360 + 360) % 360 - 180;
+    const targetScale = Math.min(2560, Math.max(960, scale * 1.4));
+    function settle() {
+      onRotationChange([targetLongitude, -flightLatitude, 0]);
+      setMapScale(targetScale);
+      setArrivedAt(flightId);
+    }
+    if (reducedMotion) {
+      settle();
+      return;
+    }
+    const flight = animate(0, 1, {
+      duration: 1.9,
+      ease: "linear",
+      onUpdate: progress => {
+        const turn = Math.min(progress / 0.65, 1);
+        const ease = turn * turn * (3 - 2 * turn);
+        const zoom = Math.max(0, (progress - 0.65) / 0.35);
+        onRotationChange([start[0] + longitudeDelta * ease,
+          start[1] + (-flightLatitude - start[1]) * ease, start[2] * (1 - ease)]);
+        setMapScale(scale + (targetScale - scale) * zoom);
+      },
+      onComplete: settle,
+    });
+    return () => flight.stop();
+  }, [flightId, flightLatitude, flightLongitude, onRotationChange, reducedMotion]);
+
   // Center on the selected record, or the most recent record by recordedAtDate.
   const focusedRecordId = React.useMemo(() => {
     const latestRecord = getLatestRecord(focusRecords);
@@ -79,6 +122,7 @@ const Map: React.FC<MapProps> = ({
   }, [selectedId, focusRecords, highlightedIds]);
 
   useEffect(() => {
+    if (flightId || preserveJourneyView) return;
     const targetId = focusedRecordId ?? null;
     
     if (targetId) {
@@ -87,7 +131,7 @@ const Map: React.FC<MapProps> = ({
         onRotationChange([-record.longitude, -record.latitude, 0]);
       }
     }
-  }, [focusedRecordId, focusRecords, onRotationChange]);
+  }, [focusedRecordId, focusRecords, onRotationChange, flightId, preserveJourneyView]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     setIsDragging(true);
@@ -302,12 +346,12 @@ const Map: React.FC<MapProps> = ({
     <div 
       ref={containerRef}
       className="w-full h-full cursor-grab active:cursor-grabbing overflow-hidden relative touch-none wakeup-globe"
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
+      onMouseDown={flightId ? undefined : handleMouseDown}
+      onMouseMove={flightId ? undefined : handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
+      onTouchStart={flightId ? undefined : handleTouchStart}
+      onTouchMove={flightId ? undefined : handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
       <ComposableMap
@@ -623,6 +667,29 @@ const Map: React.FC<MapProps> = ({
             </Marker>
           );
         })}
+        {journeyDestination && <>
+          <rect width={800} height={600} fill="transparent" pointerEvents="all" />
+          {arrivedAt === flightId && <Marker coordinates={[flightLongitude, flightLatitude]}>
+            <circle r={getStableSvgSize(5, overlayScale)} fill="#00ff00" stroke="#111" />
+            <foreignObject
+              x={-getStableSvgSize(82, overlayScale)} y={-getStableSvgSize(120, overlayScale)}
+              width={getStableSvgSize(164, overlayScale)} height={getStableSvgSize(120, overlayScale)}
+            >
+              <div className="flex h-full items-end justify-center pb-4">
+                <motion.button type="button" onClick={journeyDestination.onOpen}
+                  initial={reducedMotion ? false : {opacity: 0, y: 40, rotate: -8, scale: 0.65}}
+                  animate={{opacity: 1, y: 0, rotate: -4, scale: 1}}
+                  transition={{duration: reducedMotion ? 0 : 0.42}}
+                  className="relative flex h-[74px] w-[140px] flex-col items-center justify-end gap-1 border border-black bg-[#fffdf4] p-2 text-xs font-bold shadow-[4px_4px_0_#171717] focus-visible:outline-2 focus-visible:outline-offset-2">
+                  <span aria-hidden="true" className="absolute inset-x-0 top-0 h-9 bg-[#dfdfd0]"
+                    style={{clipPath: "polygon(0 0, 100% 0, 50% 100%)"}} />
+                  <span aria-hidden="true" className="relative grid h-6 w-6 place-items-center rounded-full border border-black bg-[#00ff00]">✳</span>
+                  {language === "zh" ? "打開信封" : "Open envelope"}
+                </motion.button>
+              </div>
+            </foreignObject>
+          </Marker>}
+        </>}
       </ComposableMap>
     </div>
   );

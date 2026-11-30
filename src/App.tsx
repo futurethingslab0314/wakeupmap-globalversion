@@ -59,6 +59,8 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [journey, setJourney] = useState<Journey | null>(null);
   const [showJourney, setShowJourney] = useState(false);
+  const [postcardOpen, setPostcardOpen] = useState(false);
+  const [journeyEntryId, setJourneyEntryId] = useState<string>();
   const [postcard, setPostcard] = useState<{ journey: Journey; event: JourneyEvent; record: NotionRecord; userName: string } | null>(null);
   const [journeyError, setJourneyError] = useState("");
   const [wakeUpLoading, setWakeUpLoading] = useState(false);
@@ -188,16 +190,16 @@ export default function App() {
     if (latest && latest !== selectedRecord) {
       setSelectedRecord(latest);
     }
-    if (!latest) {
+    if (!latest && selectedRecord.id !== journey?.record?.id) {
       setSelectedRecord(null);
     }
-  }, [selectableRecords, selectedRecord]);
+  }, [selectableRecords, selectedRecord, journey?.record?.id]);
 
   useEffect(() => {
     const previousViewState = previousViewStateRef.current;
     previousViewStateRef.current = currentViewState;
 
-    if (!shouldRecenterOnMainView(previousViewState, currentViewState)) {
+    if (postcard || !shouldRecenterOnMainView(previousViewState, currentViewState)) {
       return;
     }
 
@@ -207,7 +209,7 @@ export default function App() {
     }
 
     setRotation([-latestRecord.longitude, -latestRecord.latitude, 0]);
-  }, [currentViewState, visibleRecords]);
+  }, [currentViewState, visibleRecords, postcard]);
 
   const fetchReservations = useCallback(async () => {
     const requestId = ++latestReservationRequest.current;
@@ -397,6 +399,7 @@ export default function App() {
   }, [userName, isNameConfirmed]);
 
   const handleWakeUpNow = async () => {
+    if (postcard) return;
     const pressedAt = new Date().toISOString();
     const trimmedUserName = userName.trim();
     if (!trimmedUserName) {
@@ -415,6 +418,13 @@ export default function App() {
           const next = await peekJourney(trimmedUserName, pressedAt);
           if (!next.record || !next.event?.story?.trim()) throw Error("Missing journey story");
           setJourney(next);
+          setSelectedRecord(null);
+          setSelectedCountry(null);
+          setSelectedGroup(null);
+          setShowDatabase(false);
+          setShowJourney(false);
+          setJourneyEntryId(undefined);
+          setPostcardOpen(false);
           setPostcard({journey: next, event: next.event, record: next.record, userName: trimmedUserName});
         } catch {
           setJourneyError(language === "zh"
@@ -860,6 +870,9 @@ export default function App() {
           language={language}
           rotation={rotation}
           onRotationChange={setRotation}
+          journeyDestination={postcard ? {id: postcard.event.id, point: postcard.event.point,
+            onOpen: () => setPostcardOpen(true)} : undefined}
+          preserveJourneyView={showJourney && selectedRecord?.id === journey?.record?.id && !!journeyEntryId}
           onSelectRecord={(record) => {
             soundService.playClick();
             setShowJourney(false);
@@ -982,7 +995,7 @@ export default function App() {
             whileTap={{ scale: 0.98 }}
             onMouseEnter={() => soundService.playHover()}
             onClick={handleWakeUpNow}
-            disabled={wakeUpLoading}
+            disabled={wakeUpLoading || !!postcard}
             className={`flex items-center justify-center gap-3 border px-8 py-4 rounded-none font-mono text-[12px] font-bold uppercase tracking-[0.2em] transition-all overflow-hidden relative ${
               wakeUpLoading
                 ? "bg-white text-black border-black/20 shadow-[4px_4px_0px_0px_rgba(0,0,0,0.1)]"
@@ -1327,13 +1340,15 @@ export default function App() {
       </p>}
 
       {postcard && <JourneyPostcard event={postcard.event} record={postcard.record}
-        userName={postcard.userName} language={language} onDismiss={() => setPostcard(null)}
+        userName={postcard.userName} language={language} open={postcardOpen} onDismiss={() => setPostcardOpen(false)}
         onAccept={() => {
           setJourney(current => current?.record?.id === postcard.record.id ? current : postcard.journey);
           setSelectedRecord(postcard.record);
           setSelectedCountry(null);
           setSelectedGroup(null);
+          setJourneyEntryId(postcard.event.id);
           setShowJourney(true);
+          setPostcardOpen(false);
           setPostcard(null);
         }} />}
 
@@ -1342,7 +1357,8 @@ export default function App() {
         record={selectedRecord}
         journey={selectedRecord?.id === journey?.record?.id ? journey : null}
         journeyOpen={showJourney && selectedRecord?.id === journey?.record?.id}
-        onJourneyChange={setShowJourney}
+        journeyEntryId={journeyEntryId}
+        onJourneyChange={open => { if (!open) setJourneyEntryId(undefined); setShowJourney(open); }}
         journeyUser={userName}
         country={selectedCountry}
         group={selectedGroup}
@@ -1354,6 +1370,7 @@ export default function App() {
         hasBreakfastRefreshReady={hasReadyBreakfastRefresh}
         onRefreshBreakfast={hasReadyBreakfastRefresh ? refreshReadyBreakfast : undefined}
         onClose={() => {
+          setJourneyEntryId(undefined);
           soundService.playClick();
           setSelectedRecord(null);
           setSelectedCountry(null);
@@ -1397,7 +1414,7 @@ export default function App() {
                 exit={{ opacity: 0, scale: 0.9 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={handleWakeUpNow}
-                disabled={wakeUpLoading}
+                disabled={wakeUpLoading || !!postcard}
                 className={`flex-[3] h-full flex items-center justify-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.15em] transition-all ${
                   wakeUpLoading
                     ? "bg-white text-black"

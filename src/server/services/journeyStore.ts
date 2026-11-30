@@ -47,9 +47,24 @@ export function createJourneyStore(recordId: string) {
       const object = await request("HEAD", key);
       if (object.ok) return publicBase.replace(/\/$/, "") + "/" + key;
       if (object.status !== 404) throw Error("Meal image lookup failed");
-      const claim = await request("PUT", key + ".pending", Buffer.from("{}"), "application/json", {"if-none-match": "*"});
-      if ([409, 412].includes(claim.status)) return null;
-      if (!claim.ok) throw Error("Meal image claim failed");
+      const claimKey = key + ".pending";
+      const claimBody = Buffer.from(JSON.stringify({startedAt: new Date().toISOString()}));
+      let claim = await request("PUT", claimKey, claimBody, "application/json", {"if-none-match": "*"});
+      if ([409, 412].includes(claim.status)) {
+        const pending = await request("HEAD", claimKey);
+        const lastModified = Date.parse(pending.headers.get("last-modified") || "");
+        const tag = pending.headers.get("etag")?.replace(/^W\//, "");
+        // Recover claims left behind when a function times out before uploading.
+        if (!pending.ok || !tag || !(Date.now() - lastModified > 150_000)) return null;
+        const existingImage = await request("HEAD", key);
+        if (existingImage.ok) return publicBase.replace(/\/$/, "") + "/" + key;
+        if (existingImage.status !== 404) throw Error("Journey image lookup failed");
+        claim = await request("PUT", claimKey, claimBody, "application/json", {
+          "if-match": tag.startsWith('"') ? tag : `"${tag}"`,
+        });
+        if ([409, 412].includes(claim.status)) return null;
+      }
+      if (!claim.ok) throw Error("Journey image claim failed");
       try {
         const image = await generate();
         const saved = await request("PUT", key, image, "image/png");

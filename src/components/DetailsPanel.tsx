@@ -16,6 +16,7 @@ interface DetailsPanelProps {
   record: NotionRecord | null;
   journey?: Journey | null;
   journeyOpen?: boolean;
+  journeyEntryId?: string;
   journeyUser?: string;
   onJourneyChange?: (value:boolean) => void;
   country: string | null;
@@ -31,7 +32,7 @@ interface DetailsPanelProps {
 }
 
 const DetailsPanel: React.FC<DetailsPanelProps> = ({
-  record, journey, journeyOpen, journeyUser, onJourneyChange,
+  record, journey, journeyOpen, journeyEntryId, journeyUser, onJourneyChange,
   country,
   group,
   records,
@@ -142,7 +143,7 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 const x=touch.clientX-start.x, y=touch.clientY-start.y;
                 if(Math.abs(x)>65 && Math.abs(x)>Math.abs(y)*1.7) changeView(view+(x<0?1:-1));}}>
               {journey && view === 2 ?
-                <JourneyDetails journey={journey} userName={journeyUser || ""} language={language} />
+                <JourneyDetails entryId={journeyEntryId} journey={journey} userName={journeyUser || ""} language={language} />
               : journey && record && view === 1 ? <section className="space-y-4">
                 <h3 className="text-xl font-semibold">{getRecordCity(record,language)} · {getRecordCountry(record,language)}</h3>
                 <p className="font-mono text-xs">{record.latitude.toFixed(4)}, {record.longitude.toFixed(4)}</p>
