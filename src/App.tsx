@@ -1,11 +1,12 @@
 import { readJourney, peekJourney } from "./services/journey";
-import type { Journey } from "./journey";
+import type { Journey, JourneyEvent } from "./journey";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import MapToolbar from "./components/MapToolbar";
 import { ensureAwakeningContent } from "./services/awakeningContent";
 import JournalRecordRow from "./components/JournalRecordRow";
 import { buildReservationMapState, getReservationJournalRows, filterReservationsForUser, getLocalDate, type WakeReservation, type WakeMapFilter as MapLayerFilter } from "./reservationMap";
 import Map from "./components/Map";
+import JourneyPostcard from "./components/JourneyPostcard";
 import DetailsPanel from "./components/DetailsPanel";
 import ParticleStorm from "./components/ParticleStorm";
 import { NotionRecord } from "./types";
@@ -58,6 +59,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [journey, setJourney] = useState<Journey | null>(null);
   const [showJourney, setShowJourney] = useState(false);
+  const [postcard, setPostcard] = useState<{ journey: Journey; event: JourneyEvent; record: NotionRecord; userName: string } | null>(null);
   const [journeyError, setJourneyError] = useState("");
   const [wakeUpLoading, setWakeUpLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -413,10 +415,7 @@ export default function App() {
           const next = await peekJourney(trimmedUserName, pressedAt);
           if (!next.record || !next.event?.story?.trim()) throw Error("Missing journey story");
           setJourney(next);
-          setSelectedRecord(next.record);
-          setSelectedCountry(null);
-          setSelectedGroup(null);
-          setShowJourney(true);
+          setPostcard({journey: next, event: next.event, record: next.record, userName: trimmedUserName});
         } catch {
           setJourneyError(language === "zh"
             ? "暫時無法載入新故事，請再試一次。"
@@ -1326,6 +1325,17 @@ export default function App() {
       {journeyError && <p role="alert" className="fixed bottom-24 left-4 right-4 z-[60] border border-red-200 bg-white p-3 text-sm text-red-800 lg:bottom-6 lg:right-auto">
         {journeyError}
       </p>}
+
+      {postcard && <JourneyPostcard event={postcard.event} record={postcard.record}
+        userName={postcard.userName} language={language} onDismiss={() => setPostcard(null)}
+        onAccept={() => {
+          setJourney(current => current?.record?.id === postcard.record.id ? current : postcard.journey);
+          setSelectedRecord(postcard.record);
+          setSelectedCountry(null);
+          setSelectedGroup(null);
+          setShowJourney(true);
+          setPostcard(null);
+        }} />}
 
       {/* Details Panel */}
       <DetailsPanel
