@@ -1,0 +1,140 @@
+import { normalizePage } from "./notion-data.js";
+import { callOpenAIText, loadWorldCities } from "./wake-up-now.js";
+import { callOpenAIImage } from "./wake-up-image.js";
+import { createJourneyStore, recordJourneyPress } from "../src/server/services/journeyStore.js";
+import { findWakeAcknowledgementPage, getDailyAwakeningId } from "../src/server/services/wakeuphereAcknowledgement.js";
+import type { JourneyEvent, JourneyPoint } from "../src/journey.js";
+import type { NotionRecord } from "../src/types.js";
+
+const notBlank = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+const point = (value: unknown): value is JourneyPoint => Array.isArray(value) && value.length === 2
+  && Number.isFinite(value[0]) && Math.abs(value[0]) <= 90 && Number.isFinite(value[1]) && Math.abs(value[1]) <= 180;
+const sceneFormat = {
+  type: "json_schema" as const, name: "journey_scene", strict: true,
+  schema: {type:"object",additionalProperties:false,
+    properties:{title:{type:"string"},story:{type:"string"},meal:{type:["object","null"],
+      additionalProperties:false,properties:{name:{type:"string"},ingredients:{type:"array",items:{type:"string"}},
+        steps:{type:"array",items:{type:"string"}}},required:["name","ingredients","steps"]}},
+    required:["title","story","meal"]},
+};
+const normalize = (value: string) => value.trim().toLowerCase().replace(/[\s_-]+/g, "");
+const timeIn = (time: Date, zone: string) => new Intl.DateTimeFormat("en-GB", {
+  timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+}).format(time);
+
+async function getLandmark(center: JourneyPoint, used: JourneyEvent[]) {
+  const query = `[out:json][timeout:5];nwr(around:2200,${center[0]},${center[1]})["name"]["tourism"~"^(attraction|museum|gallery|viewpoint)$"];out center 32;`;
+  const url = new URL(process.env.WAKEUPMAP_OVERPASS_URL || "https://overpass.private.coffee/api/interpreter");
+  url.searchParams.set("data", query);
+  try {
+    const response = await fetch(url, {signal: AbortSignal.timeout(6500)});
+    if (!response.ok) return;
+    const data = await response.json();
+    for (const entry of data.elements || []) {
+      const p = [entry.lat ?? entry.center?.lat, entry.lon ?? entry.center?.lon];
+      const name = entry.tags?.["name:zh"] || entry.tags?.name;
+      if (point(p) && notBlank(name) && !used.some(event => event.place === name)) return {point: p, place: name.trim()};
+    }
+  } catch {
+    // A city pin remains usable when the external landmark provider times out.
+  }
+}
+
+async function getWalkingRoute(from: JourneyPoint, to: JourneyPoint): Promise<JourneyPoint[]> {
+  if (from[0] === to[0] && from[1] === to[1]) return [];
+  const base = process.env.WAKEUPMAP_WALKING_ROUTER || "https://routing.openstreetmap.de/routed-foot";
+  const coordinates = [from, to].map(([lat, lon]) => `${lon},${lat}`).join(";");
+  try {
+    const response = await fetch(`${base.replace(/\/$/, "")}/route/v1/driving/${coordinates}?overview=simplified&geometries=geojson`, {signal: AbortSignal.timeout(6500)});
+    if (!response.ok) return [];
+    const result = await response.json();
+    const line = result.routes?.[0]?.geometry?.coordinates;
+    return Array.isArray(line) ? line.map(([lon, lat]: number[]) => [lat, lon]).filter(point) : [];
+  } catch { return []; }
+}
+
+async function generateEvent(id: string, record: NotionRecord, now: Date, events: JourneyEvent[]): Promise<JourneyEvent> {
+  const anchor: JourneyPoint = [record.latitude, record.longitude];
+  if (!point(anchor)) throw Error("Awakening coordinates are missing");
+  const city = loadWorldCities(now.toISOString()).find(item =>
+    normalize(item.city) === normalize(record.city) && normalize(item.country) === normalize(record.country));
+  if (!city) throw Error("The awakening city has no local timezone");
+  const localTime = timeIn(now, city.timezone);
+  const previous = events.at(-1);
+  const frequent = Boolean(previous && now.getTime() - Date.parse(previous.pressedAt) < 30_000);
+  const location = !previous || (!frequent && previous.localTime.slice(0, 2) !== localTime.slice(0, 2))
+    ? await getLandmark(anchor, events) : undefined;
+  const stop = location || previous || {point: anchor, place: record.city_zh || record.city};
+  const hour = Number(localTime.slice(0, 2));
+  const isMeal = (value: number) => value >= 18 && value <= 21 ? "晚餐" : value >= 11 && value <= 13 ? "午餐" : "";
+  const meal = isMeal(hour);
+  const includeMeal = Boolean(meal && !events.some(event => event.meal && isMeal(Number(event.localTime.slice(0, 2))) === meal));
+  const prompt = JSON.stringify({
+    city: record.city, country: record.country, actualLandmark: stop.place, localTime,
+    tone: frequent ? "日常街巷中一個只有細看才會發現的微奇幻瞬間，貼近這座城市" : "一個具體、安靜、帶有在地特色的街巷小事",
+    alreadySeen: events.map(event => ({title: event.title, story: event.story})),
+    meal: includeMeal ? meal : null,
+  });
+  const routeWork = getWalkingRoute(previous?.point || anchor, stop.point);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。地標必須用提供的真實地標，不可編造店名。每次事件的動作和情節須有別於 alreadySeen。僅輸出 JSON：{"title":"一句短句","story":"故事","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat, "gpt-5.4-mini");
+    const parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
+    if (!notBlank(parsed.title) || !notBlank(parsed.story) || events.some(event =>
+      normalize(event.title) === normalize(parsed.title) || normalize(event.story) === normalize(parsed.story))) continue;
+    const candidate = parsed.meal;
+    const validMeal = includeMeal && candidate && notBlank(candidate.name) && Array.isArray(candidate.ingredients)
+      && candidate.ingredients.length && candidate.ingredients.every(notBlank)
+      && Array.isArray(candidate.steps) && candidate.steps.length && candidate.steps.every(notBlank);
+    return {id, pressedAt: now.toISOString(), localTime, place: stop.place, point: stop.point,
+      route: await routeWork, title: parsed.title.trim(), story: parsed.story.trim(),
+      ...(validMeal ? {meal: {name: candidate.name, ingredients: candidate.ingredients, steps: candidate.steps}} : {})};
+  }
+  throw Error("No new journey event was generated");
+}
+
+export default async function handler(request: {method?: string; body?: Record<string, unknown>},
+  response: {status(code: number): {json(payload: unknown): unknown}; setHeader?(name: string, value: string): void}) {
+  response.setHeader?.("Cache-Control", "no-store");
+  if (request.method !== "POST") return response.status(405).json({error: "Method Not Allowed"});
+  const {userName, action, requestId, eventId} = request.body || {};
+  if (!notBlank(userName) || !["read", "peek", "meal-image"].includes(String(action))) {
+    return response.status(400).json({error: "Missing journey user or action"});
+  }
+  const apiKey = process.env.NOTION_API_KEY, databaseId = process.env.NOTION_DATABASE_ID;
+  if (!apiKey || !databaseId) return response.status(500).json({error: "Missing journey configuration"});
+  try {
+    const now = new Date();
+    const dailyId = getDailyAwakeningId(userName, now);
+    const row = await findWakeAcknowledgementPage(dailyId, {apiKey, databaseId}, "wakeupmap_daily_id")
+      .catch(error => {
+        if (action === "read" && (error as Error).message === "Wake record lookup failed (400)") return undefined;
+        throw error;
+      });
+    if (!row) return response.status(action === "read" ? 200 : 409).json({ok: action === "read", record: null, events: [], presses: []});
+    const record = normalizePage(row);
+    const store = createJourneyStore(record.id);
+    if (action === "read") {
+      const {state} = await store.read();
+      return response.status(200).json({ok: true, record, events: state.events, presses: state.presses});
+    }
+    if (action === "meal-image") {
+      const {state} = await store.read();
+      const meal = state.events.find(event => event.id === eventId)?.meal;
+      if (!meal) return response.status(404).json({error: "Meal not found"});
+      const imageUrl = await store.mealImage(String(eventId), () => callOpenAIImage(
+        `Editorial photorealistic food photograph of ${meal.name} in ${record.city}, plated as a single meal. Natural light, no text or people.`));
+      return response.status(imageUrl ? 200 : 202).json({ok: true, imageUrl});
+    }
+    if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) {
+      return response.status(400).json({error: "Invalid journey press ID"});
+    }
+    const result = await recordJourneyPress(store, {id: requestId, pressedAt: now.toISOString()},
+      (id, events) => generateEvent(id, record, now, events));
+    return response.status(result.pending ? 202 : 200).json({
+      ok: true, record, events: result.state.events, presses: result.state.presses, event: result.event,
+    });
+  } catch (error) {
+    console.error("Journey request failed", {type: (error as Error).name});
+    return response.status(502).json({error: "Journey temporarily unavailable"});
+  }
+}

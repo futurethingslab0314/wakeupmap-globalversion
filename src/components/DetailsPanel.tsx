@@ -1,3 +1,5 @@
+import JourneyDetails from "./JourneyDetails";
+import type { Journey } from "../journey";
 import React from "react";
 import { NotionRecord } from "../types";
 import { getRecordCity, getRecordCountry, getRecordRecipe, getRecordStory, uiText, UiLanguage } from "../i18n";
@@ -12,6 +14,11 @@ import WakeAcknowledgementDetails from "./WakeAcknowledgementDetails";
 
 interface DetailsPanelProps {
   record: NotionRecord | null;
+  journey?: Journey | null;
+  journeyOpen?: boolean;
+  journeyError?: string;
+  journeyUser?: string;
+  onJourneyChange?: (value:boolean) => void;
   country: string | null;
   group: NotionRecord[] | null;
   records: NotionRecord[];
@@ -25,7 +32,7 @@ interface DetailsPanelProps {
 }
 
 const DetailsPanel: React.FC<DetailsPanelProps> = ({
-  record,
+  record, journey, journeyOpen, journeyError, journeyUser, onJourneyChange,
   country,
   group,
   records,
@@ -35,7 +42,15 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
   onRefreshBreakfast,
   awakeningContentError = false, onRetryAwakeningContent, onSelectRecord,
 }) => {
-  if (!record && !country && !group) return null;
+  const [locationOpen,setLocationOpen] = React.useState(false);
+  const swipe = React.useRef<{x:number;y:number}>();
+  React.useEffect(() => setLocationOpen(false), [record?.id]);
+  const view = journeyOpen ? 2 : locationOpen ? 1 : 0;
+  const changeView = (next: number) => {
+    if (next < 0 || next > 2 || (next === 2 && !journey)) return;
+    setLocationOpen(next === 1);
+    onJourneyChange?.(next === 2);
+  };
   const text = uiText[language];
   const isBreakfastPreparing = isRecordPreparing(record, language);
   const cityVisitCount = React.useMemo(() => getCityVisitCount(records, record), [records, record]);
@@ -49,6 +64,8 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
 
   // Calculate continent stats if needed
   const countryStats = React.useMemo(() => getCountryVisitStats(records, country), [country, records]);
+
+  if (!record && !country && !group) return null;
 
   return (
     <AnimatePresence>
@@ -112,10 +129,28 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
             </button>
           </div>
 
+          {journey && record && !group && <nav className="mb-5 flex gap-4 border-b border-black/10 text-xs" aria-label={text.locationData}>
+            {[text.awakeningLog, text.locationData, text.peekNow].map((label,index)=>
+              <button key={label} type="button" onClick={()=>changeView(index)} aria-pressed={view===index}
+                className={`pb-2 ${view===index?"border-b-2 border-accent-neon font-bold":"text-gray-500"}`}>{label}</button>)}
+          </nav>}
           {/* Content */}
           <div className="flex-1 relative overflow-hidden group/scroll">
-            <div className="absolute inset-0 overflow-y-auto custom-scrollbar space-y-12 pr-6 pb-12">
-              {group ? (
+            <div className="absolute inset-0 overflow-y-auto custom-scrollbar space-y-12 pr-6 pb-12"
+              onTouchStart={event=>{const touch=event.touches[0]; swipe.current={x:touch.clientX,y:touch.clientY};}}
+              onTouchEnd={event=>{const start=swipe.current; const touch=event.changedTouches[0]; swipe.current=undefined;
+                if(!journey || !start || !touch)return;
+                const x=touch.clientX-start.x, y=touch.clientY-start.y;
+                if(Math.abs(x)>65 && Math.abs(x)>Math.abs(y)*1.7) changeView(view+(x<0?1:-1));}}>
+              {journey && view === 2 ? <>
+                {journeyError && <p role="alert" className="text-xs text-red-700">{journeyError}</p>}
+                <JourneyDetails journey={journey} userName={journeyUser || ""} language={language} />
+              </> : journey && record && view === 1 ? <section className="space-y-4">
+                <h3 className="text-xl font-semibold">{getRecordCity(record,language)} · {getRecordCountry(record,language)}</h3>
+                <p className="font-mono text-xs">{record.latitude.toFixed(4)}, {record.longitude.toFixed(4)}</p>
+                {record.wakeEventId && <WakeAcknowledgementDetails record={record} language={language} />}
+              </section> :
+              group ? (
                 /* Personnel List View */
                 <section className="space-y-6">
                   <div className="flex items-center gap-3">
@@ -214,13 +249,8 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   </div>
 
                   {/* Recipe Section */}
-                  <section className="space-y-6">
-                    <div className="flex items-center gap-3">
-                      <div className="w-2 h-2 bg-accent-neon rounded-full shadow-[0_0_10px_rgba(0,255,0,0.6)]" />
-                      <h3 className="font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-gray-400">
-                        {text.localSustenance}
-                      </h3>
-                    </div>
+                  <details className="space-y-6">
+                    <summary className="cursor-pointer font-mono text-xs font-bold">{language === "zh" ? "食譜" : "Recipe"}</summary>
                     <div className="font-mono text-sm text-gray-600 leading-relaxed whitespace-pre-wrap border-l border-black/5 pl-6">
                       {getRecordRecipe(record, language) || text.preparingBreakfast}
                     </div>
@@ -233,7 +263,7 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
                         {text.refreshBreakfast}
                       </button>
                     ) : null}
-                  </section>
+                  </details>
                   {record.wakeEventId ? <details className="border-t border-black/10 pt-6">
                     <summary className="cursor-pointer font-mono text-[11px] uppercase tracking-widest text-gray-500">{language === "zh" ? "醒來確認與預約比較" : "Awakening confirmation & reservation"}</summary>
                     <div className="pt-6"><WakeAcknowledgementDetails record={record} language={language} /></div>

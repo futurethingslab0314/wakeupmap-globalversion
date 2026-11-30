@@ -1,3 +1,5 @@
+import { readJourney, peekJourney } from "./services/journey";
+import type { Journey } from "./journey";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import MapToolbar from "./components/MapToolbar";
 import { ensureAwakeningContent } from "./services/awakeningContent";
@@ -6,7 +8,7 @@ import { buildReservationMapState, getReservationJournalRows, filterReservations
 import Map from "./components/Map";
 import DetailsPanel from "./components/DetailsPanel";
 import ParticleStorm from "./components/ParticleStorm";
-import { NotionRecord, WakeUpNowResponse } from "./types";
+import { NotionRecord } from "./types";
 import { getIdentityPresenceState, getInitialIdentityState, normalizeIdentityName } from "./entryState";
 import { getRecordCity, getRecordCountry, uiText, UiLanguage } from "./i18n";
 import { getHeaderAnimationState, getLanguageToggleState, getMobileNavVisibility, getMobileView } from "./layoutState";
@@ -54,6 +56,9 @@ export default function App() {
   const [records, setRecords] = useState<NotionRecord[]>([]);
   const [selectedRecord, setSelectedRecord] = useState<NotionRecord | null>(null);
   const [loading, setLoading] = useState(true);
+  const [journey, setJourney] = useState<Journey | null>(null);
+  const [showJourney, setShowJourney] = useState(false);
+  const [journeyError, setJourneyError] = useState("");
   const [wakeUpLoading, setWakeUpLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDatabase, setShowDatabase] = useState(false);
@@ -372,6 +377,23 @@ export default function App() {
     );
   }, [text.connectionError, text.currentBaseDenied, text.currentBaseUnsupported]);
 
+  useEffect(() => {
+    let active = true;
+    setJourney(null);
+    setShowJourney(false);
+    const refresh = () => {
+      if (!isNameConfirmed || !userName.trim() || document.hidden) return;
+      void readJourney(userName.trim()).then(data => {
+        if (active) setJourney(current => current && current.record?.id === data.record?.id
+          && current.events.length > data.events.length ? current : data);
+      }).catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [userName, isNameConfirmed]);
+
   const handleWakeUpNow = async () => {
     const trimmedUserName = userName.trim();
     if (!trimmedUserName) {
@@ -381,8 +403,21 @@ export default function App() {
 
     setWakeUpLoading(true);
     setError(null);
+    setJourneyError("");
 
     try {
+      const known = await readJourney(trimmedUserName);
+      if (known.record) {
+        setJourney(known);
+        setSelectedRecord(known.record);
+        setSelectedCountry(null);
+        setSelectedGroup(null);
+        setShowJourney(true);
+        try { setJourney(await peekJourney(trimmedUserName)); }
+        catch (error) { setJourneyError(error instanceof Error ? error.message : "Journey temporarily unavailable"); }
+        return;
+      }
+      setShowJourney(false);
       const wakeInput = {
         language,
         userName: trimmedUserName,
@@ -399,9 +434,9 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const confirmRound = () => postWake("/api/wakeuphere", { ...wakeInput, action: "wake-map" });
+      const confirmRound = () => postWake("/api/wakeuphere", { ...wakeInput, action: "wake-map-daily" });
       let sharedResponse = await confirmRound();
-      for (let attempt = 0; sharedResponse.status === 202 && attempt < 4; attempt++) {
+      for (let attempt = 0; sharedResponse.status === 202 && attempt < 20; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 700));
         sharedResponse = await confirmRound();
       }
@@ -409,83 +444,16 @@ export default function App() {
         ok?: boolean; error?: string; hasReservation?: boolean; wakeRecordId?: string; record?: NotionRecord;
       };
       if (!sharedResponse.ok || !shared.ok) throw Error(shared.error || text.connectionError);
-      if (shared.hasReservation) {
-        const { record } = shared;
-        if (record) {
-          setSelectedRecord(record);
-          setRecords(current => [record, ...current.filter(item => item.id !== record.id)]);
-          setPendingBreakfastRecords(null);
-          setReadyBreakfastRecordId(null);
-        }
-        if (!record) void fetchData({ showLoading: false }).catch(console.error);
-        if (shared.wakeRecordId) {
-          void ensureAwakeningContent(shared.wakeRecordId, { onTextReady: () => fetchData({ showLoading: false }) })
-            .then(() => fetchData({ showLoading: false }))
-            .catch(error => console.error("Awakening content generation failed:", error));
-        }
-        soundService.playSuccess();
-        return;
-      }
-      const response = await postWake("/api/wake-up-now", wakeInput);
-
-      const rawResponse = await response.text();
-      let payload: WakeUpNowResponse | null = null;
-      const trimmedResponse = rawResponse.trim();
-
-      if (trimmedResponse) {
-        try {
-          payload = JSON.parse(rawResponse);
-        } catch {
-          if (response.ok) {
-            throw new Error(
-              `Wake Up Now returned invalid JSON (${response.status}): ${trimmedResponse || "empty response"}`,
-            );
-          }
-        }
-      }
-
-      if (!response.ok) {
-        const detail =
-          payload?.error ??
-          (trimmedResponse ? trimmedResponse : `Empty response from /api/wake-up-now (${response.status})`);
-        throw new Error(`Wake Up Now failed (${response.status}): ${detail}`);
-      }
-
-      if (payload?.record) {
-        setSelectedRecord(payload.record);
-        setPendingBreakfastRecords(null);
-        setReadyBreakfastRecordId(null);
-        setRecords((current) => {
-          const withoutCurrent = current.filter((record) => record.id !== payload?.record.id);
-          return [payload.record, ...withoutCurrent];
-        });
-      }
-
-      if (payload?.imageJob) {
-        void fetch("/api/wake-up-image", {
-          method: "POST",
-          cache: "no-store",
-          headers: {
-            "Content-Type": "application/json",
-            "Cache-Control": "no-store",
-          },
-          body: JSON.stringify(payload.imageJob),
-        })
-          .then(async (imageResponse) => {
-            if (!imageResponse.ok) {
-              const detail = await imageResponse.text();
-              console.error("Wake Up image generation failed:", detail);
-              return;
-            }
-
-            await checkBreakfastReadiness(payload?.record ?? null);
-          })
-          .catch((imageError) => {
-            console.error("Wake Up image generation failed:", imageError);
-          });
-      }
-
-      void fetchData({ showLoading: false });
+      const { record, wakeRecordId } = shared;
+      if (!record || !wakeRecordId) throw Error("Awakening is still synchronizing. Please try again.");
+      setSelectedRecord(record);
+      setJourney({record, events: [], presses: []});
+      setRecords(current => [record, ...current.filter(item => item.id !== record.id)]);
+      setPendingBreakfastRecords(null);
+      setReadyBreakfastRecordId(null);
+      void ensureAwakeningContent(wakeRecordId, { onTextReady: () => fetchData({ showLoading: false }) })
+        .then(() => fetchData({ showLoading: false }))
+        .catch(error => console.error("Awakening content generation failed:", error));
       soundService.playSuccess();
     } catch (err: any) {
       setError(err.message);
@@ -888,6 +856,7 @@ export default function App() {
           onRotationChange={setRotation}
           onSelectRecord={(record) => {
             soundService.playClick();
+            setShowJourney(false);
             setSelectedRecord(record);
             setSelectedCountry(null);
           }}
@@ -1020,7 +989,7 @@ export default function App() {
               <Sun className="w-4 h-4 text-black" />
             )}
             <span className="text-black">
-              {wakeUpLoading ? text.generating : text.wakeUpNow}
+              {wakeUpLoading ? text.generating : journey?.record ? text.peekNow : text.wakeUpNow}
             </span>
             <div className={`w-2 h-2 rounded-none animate-pulse ${wakeUpLoading ? "bg-black/30" : "bg-black"}`} />
           </motion.button>
@@ -1351,6 +1320,11 @@ export default function App() {
       {/* Details Panel */}
       <DetailsPanel
         record={selectedRecord}
+        journey={selectedRecord?.id === journey?.record?.id ? journey : null}
+        journeyOpen={showJourney && selectedRecord?.id === journey?.record?.id}
+        journeyError={journeyError}
+        onJourneyChange={setShowJourney}
+        journeyUser={userName}
         country={selectedCountry}
         group={selectedGroup}
         records={showWakeupToday ? records : visibleRecords}
@@ -1416,7 +1390,7 @@ export default function App() {
                 ) : (
                   <Sun className="w-4 h-4" />
                 )}
-                <span>{wakeUpLoading ? text.generating : text.wakeUpNow}</span>
+                <span>{wakeUpLoading ? text.generating : journey?.record ? text.peekNow : text.wakeUpNow}</span>
               </motion.button>
             )}
           </AnimatePresence>

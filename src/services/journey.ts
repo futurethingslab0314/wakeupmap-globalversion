@@ -1,0 +1,31 @@
+import type { Journey } from "../journey";
+
+async function request(userName: string, action: string, values: Record<string, string> = {}) {
+  const response = await fetch("/api/journey", {
+    method: "POST", cache: "no-store", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({userName, action, ...values}), signal: AbortSignal.timeout(65_000)
+  });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || `Journey request failed (${response.status})`);
+  return {data, pending: response.status === 202};
+}
+export async function readJourney(userName: string): Promise<Journey> {
+  return (await request(userName, "read")).data;
+}
+export async function peekJourney(userName: string): Promise<Journey> {
+  const requestId = crypto.randomUUID();
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const {data, pending} = await request(userName, "peek", {requestId});
+    if (!pending) return data;
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
+  throw Error("Journey event is still being prepared");
+}
+export async function getJourneyMealImage(userName: string, eventId: string): Promise<string> {
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const {data, pending} = await request(userName, "meal-image", {eventId});
+    if (!pending) return data.imageUrl;
+    await new Promise(resolve => setTimeout(resolve, 3000));
+  }
+  throw Error("Meal image is still being prepared");
+}

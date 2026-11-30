@@ -76,3 +76,15 @@ test('does not enrich a non-awakening page or a page outside the main map databa
  s.page.parent.database_id='map-db';delete s.page.properties.wakeuphere_event_id;
  assert.notEqual((await call({action:'complete-awakening',pageId:'awake-1'})).code,200);assert.equal(s.ai.length,0);assert.equal(s.patches.length,0);
 }));
+
+test('concurrent daily text requests generate once and both receive the stored story',async()=>fixture(async(s,call)=>{
+ s.page.properties.wakeupmap_daily_id=rich('day:fixture');
+ const body={action:'complete-awakening',pageId:'awake-1'};
+ const responses=await Promise.all([call(body),call(body)]);
+ assert.deepEqual(responses.map(r=>r.code).sort(),[200,202]);
+ const generated=responses.find(r=>r.code===200);
+ const cached=await call(body);
+ assert.equal(cached.code,200);
+ assert.deepEqual(cached.data.content,generated.data.content);
+ assert.equal(s.ai.filter((q:any)=>q.text?.format?.name==='wake_up_story').length,1);
+}));

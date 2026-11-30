@@ -1,3 +1,4 @@
+import journeyHandler from "./api/journey";
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
@@ -23,6 +24,7 @@ async function startServer() {
   app.get("/api/notion-data", async (req, res) => {
     await notionDataHandler(req, res);
   });
+  app.all("/api/journey", async (req, res) => { await journeyHandler(req, res); });
   app.all("/api/wakeuphere", async (req, res) => { await wakeupHereHandler(req, res); });
 
   app.post("/api/wake-up-now", async (req, res, next) => {

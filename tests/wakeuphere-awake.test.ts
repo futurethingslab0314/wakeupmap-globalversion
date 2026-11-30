@@ -26,7 +26,7 @@ async function withNotion(fn: (state: any) => Promise<void>) {
     }
     if(path.endsWith('/databases/map-db/query')){
       const query=JSON.parse(options.body);
-      const rows=query.filter?state.pages.filter(page=>page.properties.wakeuphere_event_id.rich_text[0].plain_text===query.filter.rich_text.equals):state.pages;
+      const rows=query.filter?state.pages.filter(page=>page.properties[query.filter.property]?.rich_text?.[0]?.plain_text===query.filter.rich_text.equals):state.pages;
       return Response.json({results:rows,has_more:false});
     }
     if(path.endsWith('/pages') && method==='POST'){
@@ -248,5 +248,35 @@ test('Map acknowledges a round that is still ringing after city-local midnight',
       assert.equal((await checkRound(body.wakeEvent.scheduledAt)).data.confirmed, true);
       assert.equal(state.writes.length, 1);
     } finally { restore(); }
+  });
+});
+
+test('reserved and unreserved clients share the daily claim and the same record', async () => {
+  for (const reservedFirst of [true, false]) await withNotion(async state => {
+    const claims = new Set<string>();
+    const config = {apiKey:'fixture', databaseId:'map-db', dailyId:'day:fixture', allowEarly:true,
+      roundStore:{async claim(id:string){if(claims.has(id))return false;claims.add(id);return true;},
+        async release(id:string){claims.delete(id);}}};
+    const unreserved = {...body, setup_city:undefined, setup_country:undefined};
+    const firstInput = reservedFirst ? body : unreserved;
+    const first = await recordWakeAcknowledgement(firstInput,config);
+    const second = await recordWakeAcknowledgement(reservedFirst ? unreserved : body,config);
+    assert.equal(first.id,second.id);
+    assert.equal(state.writes.length,1);
+    assert.equal(Boolean(first.record?.wakeTargetCity),reservedFirst);
+  });
+});
+
+test('simultaneous daily presses persist just one awakening', async () => {
+  await withNotion(async state => {
+    const claims = new Set<string>();
+    const config = {apiKey:'fixture',databaseId:'map-db',dailyId:'day:race',allowEarly:true,
+      roundStore:{async claim(id:string){if(claims.has(id))return false;claims.add(id);return true;},
+        async release(id:string){claims.delete(id);}}};
+    const unreserved = {...body, setup_city:undefined, setup_country:undefined};
+    await Promise.all([recordWakeAcknowledgement(unreserved,config), recordWakeAcknowledgement(body,config)]);
+    const result = await recordWakeAcknowledgement(body,config);
+    assert.equal(state.writes.length,1);
+    assert.equal(result.id,state.pages[0].id);
   });
 });

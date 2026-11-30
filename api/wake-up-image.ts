@@ -272,7 +272,7 @@ async function generateRecipe(
   );
 }
 
-async function callOpenAIImage(prompt: string): Promise<Uint8Array> {
+export async function callOpenAIImage(prompt: string): Promise<Uint8Array> {
   const response = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
     headers: {

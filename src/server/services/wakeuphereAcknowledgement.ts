@@ -1,3 +1,4 @@
+import { getLocalDate } from "../../reservationMap.js";
 import { normalizePage } from '../../../api/notion-data.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -19,17 +20,22 @@ const metadata: Record<string, string> = {
   wakeuphere_distance_km: 'number', wakeuphere_delay_seconds: 'number',
 };
 
+export function getDailyAwakeningId(userName: string, pressed: Date) {
+  const date = getLocalDate(pressed, process.env.WAKEUPMAP_DAY_TIME_ZONE || 'Asia/Taipei');
+  return 'day:' + createHash('sha256').update(JSON.stringify([normalize(userName), date])).digest('hex');
+}
+
 export function wakeRoundId(userName: string, city: string, country: string, scheduled: Date) {
   return createHash('sha256').update(JSON.stringify([
     normalize(userName), city, country, scheduled.toISOString(),
   ])).digest('hex');
 }
 
-export async function findWakeAcknowledgementPage(eventId: string, config: { apiKey: string; databaseId: string }) {
+export async function findWakeAcknowledgementPage(eventId: string, config: { apiKey: string; databaseId: string }, property = 'wakeuphere_event_id') {
   const response = await fetch(`https://api.notion.com/v1/databases/${config.databaseId}/query`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.apiKey}`, 'Notion-Version': '2022-06-28', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ page_size: 1, filter: { property: 'wakeuphere_event_id', rich_text: { equals: eventId } } }),
+    body: JSON.stringify({ page_size: 1, filter: { property, rich_text: { equals: eventId } } }),
   });
   if (!response.ok) throw Error(`Wake record lookup failed (${response.status})`);
   const { results } = await response.json();
@@ -40,7 +46,7 @@ type RoundStore = Pick<ReturnType<typeof import('./wakeRoundStore.js').createWak
 
 export async function recordWakeAcknowledgement(
   input: WakeAcknowledgementInput,
-  config: { apiKey: string; databaseId: string; roundStore?: RoundStore; allowEarly?: boolean },
+  config: { apiKey: string; databaseId: string; roundStore?: RoundStore; allowEarly?: boolean; dailyId?: string },
 ) {
   const event = input.wakeEvent as Record<string, unknown> | null;
   if (!input.userName.trim() || !event || typeof event !== 'object') throw Error('Invalid wake acknowledgement');
@@ -59,13 +65,13 @@ export async function recordWakeAcknowledgement(
       (input.setup_city_zh && normalize(city.city_zh || '') === normalize(input.setup_city_zh))) &&
     ((input.setup_country && normalize(city.country) === normalize(input.setup_country)) ||
       (input.setup_country_zh && normalize(city.country_zh || '') === normalize(input.setup_country_zh))));
-  if (!target) throw Error('Reserved city is not in the city dataset');
+  if (!target && (!config.dailyId || input.setup_city || input.setup_city_zh)) throw Error('Reserved city is not in the city dataset');
   const scheduledParts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: target.timezone, hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',
+    timeZone: target?.timezone || 'UTC', hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',
   }).format(scheduled);
-  if (scheduledParts !== '08:00:00' || scheduled.getUTCMilliseconds() !== 0)
+  if (target && (scheduledParts !== '08:00:00' || scheduled.getUTCMilliseconds() !== 0))
     throw Error('Wake event must refer to the city-local 08:00 alarm');
-  const eventId = wakeRoundId(input.userName, target.city, target.country, scheduled);
+  const eventId = target ? wakeRoundId(input.userName, target.city, target.country, scheduled) : config.dailyId!;
   const early = pressed < scheduled;
   const headers = { Authorization: `Bearer ${config.apiKey}`, 'Notion-Version': '2022-06-28', 'Content-Type': 'application/json' };
   const request = async (path: string, method = 'GET', body?: unknown) => {
@@ -82,7 +88,7 @@ export async function recordWakeAcknowledgement(
   const title = find('title', ['userName', 'user name', 'name', 'title']) || Object.keys(schema).find(key => schema[key]?.type === 'title');
   if (!title) throw Error('WakeUp Map database needs a title field');
   const additions: Record<string, unknown> = {};
-  for (const [key, type] of Object.entries(metadata)) {
+  for (const [key, type] of Object.entries(config.dailyId ? {...metadata, wakeupmap_daily_id: 'rich_text'} : metadata)) {
     if (schema[key] && schema[key].type !== type) throw Error(`Wake record field ${key} must be ${type}`);
     if (!schema[key]) additions[key] = { [type]: {} };
   }
@@ -106,8 +112,13 @@ export async function recordWakeAcknowledgement(
     const page = await findWakeAcknowledgementPage(eventId, config);
     return page?.id ? { id: page.id, record: normalizePage(page), existing: true } : undefined;
   };
-  const existing = await findExisting();
-  if (existing) return existing;
+  const findDaily = async () => {
+    if (!config.dailyId) return undefined;
+    const page = await findWakeAcknowledgementPage(config.dailyId, config, 'wakeupmap_daily_id');
+    return page?.id ? {id: page.id, record: normalizePage(page), existing: true} : undefined;
+  };
+  const prior = config.dailyId ? await findDaily() : await findExisting();
+  if (prior) return prior;
 
   const base: { currentBaseLatitude?: number; currentBaseLongitude?: number } = {};
   if (event.currentBaseLatitude !== undefined || event.currentBaseLongitude !== undefined) {
@@ -122,18 +133,22 @@ export async function recordWakeAcknowledgement(
   const context = captureWakeUpContext(selectionInput);
   const recent = await getRecentCityNames(config.apiKey, config.databaseId);
   const city = selectCity(pressed.toISOString(), recent, selectionInput, context);
-  const distanceKm = getDistanceBetweenCoordinates(target, city);
+  const distanceKm = target && getDistanceBetweenCoordinates(target, city);
   const properties: Record<string, unknown> = {
     [title]: { title: [{ text: { content: input.userName.trim() } }] },
     wakeuphere_event_id: text(eventId), wakeuphere_user_name: text(input.userName.trim()),
     wakeuphere_pressed_at: { date: { start: pressed.toISOString() } },
+    ...(config.dailyId ? {wakeupmap_daily_id: text(config.dailyId)} : {}),
+    wakeuphere_client_timezone: text(event.clientTimeZone),
+    ...(target ? {
     wakeuphere_scheduled_at: { date: { start: scheduled.toISOString() } },
     wakeuphere_target_city: text(target.city), wakeuphere_target_city_zh: text(target.city_zh || target.city),
     wakeuphere_target_country: text(target.country), wakeuphere_target_country_zh: text(target.country_zh || target.country),
     wakeuphere_target_latitude: { number: target.latitude }, wakeuphere_target_longitude: { number: target.longitude },
-    wakeuphere_target_timezone: text(target.timezone), wakeuphere_client_timezone: text(event.clientTimeZone),
+    wakeuphere_target_timezone: text(target.timezone),
     wakeuphere_distance_km: { number: distanceKm },
     wakeuphere_delay_seconds: { number: (pressed.getTime() - scheduled.getTime()) / 1000 },
+    } : {}),
   };
   const values: Record<string, unknown> = {
     city: city.city, city_zh: city.cityZh, country: city.country, country_zh: city.countryZh,
@@ -150,7 +165,24 @@ export async function recordWakeAcknowledgement(
   const offsetField = find('number',['utc offset','utcOffset']);
   if (offsetField) properties[offsetField] = { number: city.utcOffset };
   const store = config.roundStore;
-  if (store && !await store.claim(eventId)) return await findExisting() ?? { id: undefined, record: undefined, existing: true };
+  const pending = { id: undefined, record: undefined, existing: true };
+  const dailyClaim = config.dailyId && config.dailyId !== eventId ? config.dailyId : undefined;
+  if (dailyClaim && store && !await store.claim(dailyClaim)) return await findDaily() ?? pending;
+
+  const reuseExisting = async () => {
+    const existing = await findExisting();
+    if (existing && dailyClaim) {
+      await request('pages/' + existing.id, 'PATCH', { properties: {wakeupmap_daily_id: text(dailyClaim)} });
+    }
+    return existing;
+  };
+  const existing = await reuseExisting();
+  if (existing) return existing;
+  if (store && !await store.claim(eventId)) {
+    const reused = await reuseExisting();
+    if (!reused && dailyClaim) await store.release(dailyClaim);
+    return reused ?? pending;
+  }
 
   // A lost response or server error can still mean Notion created the page.
   // Keep the claim in that case so a retry cannot create a second page.
@@ -158,7 +190,10 @@ export async function recordWakeAcknowledgement(
     method: 'POST', headers, body: JSON.stringify({ parent: { database_id: config.databaseId }, properties }),
   });
   if (!response.ok) {
-    if (store && [400, 401, 403, 404, 429].includes(response.status)) await store.release(eventId);
+    if (store && [400, 401, 403, 404, 429].includes(response.status)) {
+      await store.release(eventId);
+      if (dailyClaim) await store.release(dailyClaim);
+    }
     throw Error(`Wake record persistence failed (${response.status})`);
   }
   const created = await response.json();

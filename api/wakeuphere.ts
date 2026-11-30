@@ -1,7 +1,7 @@
 import { createWakeRoundStore } from "../src/server/services/wakeRoundStore.js";
 import { getLocalDate, getScheduledMorning } from "../src/reservationMap.js";
 import { getMapReservations } from "../src/server/services/wakeuphereMapBookings.js";
-import { findWakeAcknowledgementPage, recordWakeAcknowledgement, wakeRoundId } from "../src/server/services/wakeuphereAcknowledgement.js";
+import { findWakeAcknowledgementPage, getDailyAwakeningId, recordWakeAcknowledgement, wakeRoundId } from "../src/server/services/wakeuphereAcknowledgement.js";
 
 type NotionPropertyDefinition = {
   type?: string;
@@ -238,6 +238,43 @@ export default async function handler(
     }
     const apiKey = process.env.NOTION_API_KEY;
     const databaseId = process.env.WAKEUPHERE_PAGE_ID;
+    async function dailyAwakening(body: Record<string, unknown>, booking?: ReturnType<typeof latestBookings>[number]) {
+      const user = typeof body.userName === 'string' ? body.userName.trim() : '';
+      const zone = typeof body.clientTimeZone === 'string' ? body.clientTimeZone : '';
+      const pressed = new Date(String(body.clientIsoTime || ''));
+      if (!normalizeKey(user) || !zone || !Number.isFinite(pressed.getTime())) {
+        return response.status(400).json({ok: false, error: 'Missing user or valid wake time'});
+      }
+      const mapDatabaseId = process.env.NOTION_DATABASE_ID;
+      if (!mapDatabaseId || !apiKey) throw Error('Missing WakeUp Map database configuration');
+      // Both devices use the same account-day boundary even if one travels.
+      const dailyId = getDailyAwakeningId(user, pressed);
+      const store = createWakeRoundStore(mapDatabaseId);
+      const reservation = booking && getMapReservations([booking], new Date(pressed.getTime() + 86_400_000))[0];
+      if (booking && !reservation) throw Error('The active reservation could not be resolved');
+      let scheduledAt = pressed.toISOString();
+      if (reservation && booking) {
+        const today = getScheduledMorning(pressed, reservation.timeZone);
+        scheduledAt = booking.updatedAt <= Date.parse(today) ? today : reservation.scheduledAt;
+        const ringing = await store.getRinging(JSON.stringify([normalizeKey(user), reservation.city, reservation.country]));
+        if (ringing && ringing.getTime() >= booking.updatedAt && ringing <= pressed && ringing.toISOString() < scheduledAt &&
+            getScheduledMorning(ringing, reservation.timeZone) === ringing.toISOString()) {
+          const claim = await store.getClaim(wakeRoundId(user, reservation.city, reservation.country, ringing));
+          if (!claim || (claim.modifiedAt && getLocalDate(claim.modifiedAt, reservation.timeZone) >=
+              getLocalDate(pressed, reservation.timeZone))) scheduledAt = ringing.toISOString();
+        }
+      }
+      const result = await recordWakeAcknowledgement({
+        userName: user, setup_city: reservation?.city, setup_country: reservation?.country,
+        wakeEvent: {...body, pressedAt: pressed.toISOString(), scheduledAt},
+      }, {apiKey, databaseId: mapDatabaseId, allowEarly: true, roundStore: store, dailyId});
+      return response.status(result.id ? 200 : 202).json({
+        ok: true, hasReservation: Boolean(result.record?.wakeTargetCity), wakeRecordId: result.id, record: result.record,
+      });
+    }
+    if (request.method === 'POST' && request.body?.action === 'wake-map-daily' && !databaseId) {
+      return await dailyAwakening(request.body);
+    }
     if (request.method === "POST" && request.body?.action === "wake-map" && !databaseId) {
       return response.status(200).json({ ok: true, hasReservation: false });
     }
@@ -305,6 +342,10 @@ export default async function handler(
     const read = (name: string) => typeof body[name] === "string" ? (body[name] as string).trim() : "";
     const city = read("setup_city"), cityZh = read("setup_city_zh");
     const country = read("setup_country"), countryZh = read("setup_country_zh");
+    if (action === "wake-map-daily") {
+      const booking = records.find(record => record.active && normalizeKey(record.userName) === normalizeKey(user));
+      return await dailyAwakening(body, booking);
+    }
     if (action === "wake-map") {
       if (!normalizeKey(user)) return response.status(400).json({ error: "Missing userName" });
       const booking = records.find(record => record.active && normalizeKey(record.userName) === normalizeKey(user));

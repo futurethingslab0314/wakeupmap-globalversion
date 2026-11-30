@@ -1,5 +1,6 @@
 {
   "functions": {
+    "api/journey.ts": {"includeFiles": "cities_data.json", "maxDuration": 60},
     "api/wake-up-now.ts": {
       "includeFiles": "cities_data.json",
       "maxDuration": 60
@@ -18,7 +19,7 @@
       "destination": "/wakeuphere/$1"
     },
     {
-      "source": "/((?!api/|wakeuphere/).*)",
+      "source": "/((?!api/|wakeuphere/|journey-map.html).*)",
       "destination": "/index.html"
     }
   ]

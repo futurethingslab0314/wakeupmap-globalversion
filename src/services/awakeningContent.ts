@@ -10,7 +10,13 @@ export function ensureAwakeningContent(pageId:string, options:{fetcher?:typeof f
     return payload;
   };
   const promise=(async()=>{
-    const prepared=await post('/api/wake-up-now',{action:'complete-awakening',pageId});
+    const requestText = () => post('/api/wake-up-now',{action:'complete-awakening',pageId});
+    let prepared = await requestText();
+    for (let attempt = 0; prepared.pending && attempt < 45; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      prepared = await requestText();
+    }
+    if (prepared.pending) throw Error('Awakening text is still being generated');
     if(prepared.complete)return;
     if(!prepared.imageJob)throw Error('Awakening breakfast job is missing');
     // Text is ready before the slower image; a display refresh must not cancel the job.

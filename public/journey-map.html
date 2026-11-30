@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>html,body,#map{height:100%;margin:0;background:#e8ebe5}.leaflet-tile-pane{filter:grayscale(1) contrast(.9)}.leaflet-popup-content-wrapper{border-radius:0;border:1px solid #222;border-top:3px solid #0f0}</style>
+</head><body><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+const map=L.map('map',{zoomControl:false}).setView([20,0],2);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+const layers=L.layerGroup().addTo(map);
+window.addEventListener('message',({origin,source,data})=>{
+  if(origin!==location.origin || source!==parent || data?.type!=='journey-map')return;
+  const {anchor,events,eventId}=data;
+  const event=events.find(item=>item.id===eventId)||events.at(-1);
+  layers.clearLayers();
+  map.invalidateSize();
+  if(!event){map.setView(anchor,14);return;}
+  for(const stop of events){
+    if(stop.route.length>1)L.polyline(stop.route,{color:'#17623d',weight:3}).addTo(layers);
+    const label=document.createElement('span');
+    label.textContent=stop===event?stop.title:stop.place;
+    const marker=L.circleMarker(stop.point,{radius:stop===event?8:4,color:'#171717',weight:2,fillColor:stop===event?'#0f0':'#278357',fillOpacity:1}).addTo(layers)
+      .bindPopup(label,{autoPan:false,offset:[0,-4]});
+    if(stop===event){
+      map.setView(stop.point,15,{animate:false});
+      marker.openPopup();
+    }
+  }
+});
+</script></body></html>
