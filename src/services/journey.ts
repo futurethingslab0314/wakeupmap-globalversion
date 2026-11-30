@@ -12,10 +12,11 @@ async function request(userName: string, action: string, values: Record<string, 
 export async function readJourney(userName: string): Promise<Journey> {
   return (await request(userName, "read")).data;
 }
-export async function peekJourney(userName: string): Promise<Journey> {
+export async function peekJourney(userName: string, clientPressedAt: string): Promise<Journey> {
   const requestId = crypto.randomUUID();
+  const clientTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   for (let attempt = 0; attempt < 40; attempt++) {
-    const {data, pending} = await request(userName, "peek", {requestId});
+    const {data, pending} = await request(userName, "peek", {requestId, clientPressedAt, clientTimeZone});
     if (!pending) return data;
     await new Promise(resolve => setTimeout(resolve, 1500));
   }

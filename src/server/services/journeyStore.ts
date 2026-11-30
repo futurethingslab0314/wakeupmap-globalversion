@@ -64,7 +64,7 @@ export function createJourneyStore(recordId: string) {
 }
 export type JourneyStore = Pick<ReturnType<typeof createJourneyStore>, "read" | "save">;
 
-export async function recordJourneyPress(store: JourneyStore, press: {id: string; pressedAt: string},
+export async function recordJourneyPress(store: JourneyStore, press: Omit<JourneyPress, "eventId">,
   generate: (id: string, events: JourneyEvent[], firstPressedAt: string) => Promise<JourneyEvent>) {
   for (let attempt = 0; attempt < 12; attempt++) {
     const {state, tag} = await store.read();

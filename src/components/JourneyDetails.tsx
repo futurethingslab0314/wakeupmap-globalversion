@@ -67,14 +67,13 @@ function JourneyMap({anchor, events, event, language, onSelect}: {
     className={`w-full border border-black/15 ${event ? "aspect-[2/1]" : "aspect-[5/3]"}`} />;
 }
 
-function EventEntry({event, presses, anchor, userName, language, timeZone, onTop}: {
+function EventEntry({event, presses, anchor, userName, language, onTop}: {
   key?: string;
   event: JourneyEvent;
   presses: Journey["presses"];
   anchor: JourneyPoint;
   userName: string;
   language: UiLanguage;
-  timeZone?: string;
   onTop: () => void;
 }) {
   const entry = useRef<HTMLElement>(null);
@@ -91,10 +90,7 @@ function EventEntry({event, presses, anchor, userName, language, timeZone, onTop
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const date = timeZone && new Intl.DateTimeFormat("sv-SE", {
-    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-  });
+  const regions = new Intl.DisplayNames([language === "zh" ? "zh-TW" : "en"], {type: "region"});
 
   return <article ref={entry} id={`journey-event-${event.id}`} tabIndex={-1}
     className="scroll-mt-6 space-y-4 border-t border-black/20 py-7">
@@ -105,12 +101,20 @@ function EventEntry({event, presses, anchor, userName, language, timeZone, onTop
     <p className="leading-relaxed">{language === "en" ? event.storyEn || event.story : event.story}</p>
     <JourneyMap anchor={anchor} events={[event]} event={event} language={language} />
     {showImage && <EventImage event={event} userName={userName} language={language} />}
-    {date && <div className="text-xs text-gray-600">
-      <p>{language === "zh" ? "偷看時間" : "Peek time"} · {timeZone}</p>
-      {presses.map(press => <time key={press.id} dateTime={press.pressedAt} className="block">
-        {date.format(new Date(press.pressedAt)).replaceAll("-", "/")}
-      </time>)}
-    </div>}
+    <div className="text-xs text-gray-600">
+      <p>{language === "zh" ? "偷看時間" : "Peek time"}</p>
+      {presses.map(press => {
+        const date = new Intl.DateTimeFormat("sv-SE", {
+          timeZone: press.timeZone || "UTC", year: "numeric", month: "2-digit", day: "2-digit",
+          hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+        });
+        const location = press.countryCode ? regions.of(press.countryCode) : undefined;
+        return <time key={press.id} dateTime={press.pressedAt} className="block">
+          {date.format(new Date(press.pressedAt)).replaceAll("-", "/")}
+          {location ? ` · ${location}` : !press.timeZone ? " · UTC" : ""}
+        </time>;
+      })}
+    </div>
     <button type="button" onClick={onTop} className="text-sm underline underline-offset-4">
       {language === "zh" ? "↑ 回到總覽地圖" : "↑ Back to route overview"}
     </button>
@@ -148,7 +152,7 @@ export default function JourneyDetails({journey, userName, language}: {
     </nav>}
     {newestFirst.map(event => <EventEntry key={event.id} event={event}
       presses={journey.presses.filter(press => press.eventId === event.id)}
-      anchor={anchor} userName={userName} language={language} timeZone={journey.timeZone} onTop={() => jumpTo("journey-overview")} />)}
+      anchor={anchor} userName={userName} language={language} onTop={() => jumpTo("journey-overview")} />)}
     {!journey.events.length && <p className="text-sm text-gray-600">
       {language === "zh" ? "今天還沒有查看事件。" : "No moments have been revealed today."}
     </p>}

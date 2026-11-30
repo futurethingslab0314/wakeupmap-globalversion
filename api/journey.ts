@@ -110,7 +110,7 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
   throw Error("No new journey event was generated");
 }
 
-export default async function handler(request: {method?: string; body?: Record<string, unknown>},
+export default async function handler(request: {method?: string; body?: Record<string, unknown>; headers?: Record<string, string | string[] | undefined>},
   response: {status(code: number): {json(payload: unknown): unknown}; setHeader?(name: string, value: string): void}) {
   response.setHeader?.("Cache-Control", "no-store");
   if (request.method !== "POST") return response.status(405).json({error: "Method Not Allowed"});
@@ -135,7 +135,7 @@ export default async function handler(request: {method?: string; body?: Record<s
     const store = createJourneyStore(record.id);
     if (action === "read") {
       const {state} = await store.read();
-      return response.status(200).json({ok: true, record, timeZone: getJourneyTimeZone(record, now), events: state.events, presses: state.presses});
+      return response.status(200).json({ok: true, record, events: state.events, presses: state.presses});
     }
     if (action === "meal-image" || action === "event-image") {
       const {state} = await store.read();
@@ -171,8 +171,19 @@ export default async function handler(request: {method?: string; body?: Record<s
     if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) {
       return response.status(400).json({error: "Invalid journey press ID"});
     }
+    const {clientPressedAt, clientTimeZone} = request.body || {};
+    const clientTime = typeof clientPressedAt === "string" ? Date.parse(clientPressedAt) : NaN;
+    const pressedAt = Math.abs(clientTime - now.getTime()) < 600_000 ? new Date(clientTime) : now;
+    const country = request.headers?.["x-vercel-ip-country"];
+    const countryCode = typeof clientPressedAt === "string" && typeof country === "string" && /^[A-Z]{2}$/.test(country)
+      ? country : undefined;
+    let timeZone: string | undefined;
+    if (typeof clientTimeZone === "string" && clientTimeZone.length < 80) {
+      try { timeZone = new Intl.DateTimeFormat("en", {timeZone: clientTimeZone}).resolvedOptions().timeZone; }
+      catch { /* Use UTC when the press has no valid device time zone. */ }
+    }
     stage = "press";
-    const result = await recordJourneyPress(store, {id: requestId, pressedAt: now.toISOString()},
+    const result = await recordJourneyPress(store, {id: requestId, pressedAt: pressedAt.toISOString(), timeZone, countryCode},
       async (id, events, firstPressedAt) => {
         stage = "generation";
         const event = await generateEvent(id, record, new Date(firstPressedAt), events);
@@ -180,7 +191,7 @@ export default async function handler(request: {method?: string; body?: Record<s
         return event;
       });
     return response.status(result.pending ? 202 : 200).json({
-      ok: true, record, timeZone: getJourneyTimeZone(record, now), events: result.state.events, presses: result.state.presses, event: result.event,
+      ok: true, record, events: result.state.events, presses: result.state.presses, event: result.event,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

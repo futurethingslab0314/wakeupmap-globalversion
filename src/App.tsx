@@ -395,6 +395,7 @@ export default function App() {
   }, [userName, isNameConfirmed]);
 
   const handleWakeUpNow = async () => {
+    const pressedAt = new Date().toISOString();
     const trimmedUserName = userName.trim();
     if (!trimmedUserName) {
       setError("Please enter your name before using Wake Up Now.");
@@ -409,7 +410,7 @@ export default function App() {
       const known = await readJourney(trimmedUserName);
       if (known.record) {
         try {
-          const next = await peekJourney(trimmedUserName);
+          const next = await peekJourney(trimmedUserName, pressedAt);
           if (!next.record || !next.event?.story?.trim()) throw Error("Missing journey story");
           setJourney(next);
           setSelectedRecord(next.record);
