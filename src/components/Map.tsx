@@ -129,12 +129,12 @@ const Map: React.FC<MapProps> = ({
       return;
     }
     const flight = animate(0, 1, {
-      duration: mobileJourneyFlight ? 1.2 : 5.2,
+      duration: mobileJourneyFlight ? 2.8 : 5.2,
       ease: "linear",
       onUpdate: progress => {
-        const spin = mobileJourneyFlight ? 0 : Math.min(progress / 0.62, 1);
-        const turn = mobileJourneyFlight ? progress : Math.min(Math.max((progress - 0.62) / 0.18, 0), 1);
-        const zoom = mobileJourneyFlight ? progress : Math.max((progress - 0.80) / 0.20, 0);
+        const spin = Math.min(progress / 0.62, 1);
+        const turn = Math.min(Math.max((progress - 0.62) / 0.18, 0), 1);
+        const zoom = Math.max((progress - 0.80) / 0.20, 0);
         const turnEase = turn * turn * (3 - 2 * turn);
         const zoomEase = zoom * zoom * (3 - 2 * zoom);
         onRotationChange([start[0] + 360 * spin + longitudeDelta * turnEase,
@@ -745,7 +745,7 @@ const Map: React.FC<MapProps> = ({
           </Marker>}
         </>}
       </ComposableMap>
-      {mobileJourneyFlight && journeyDestination && (
+      {mobileJourneyFlight && journeyDestination && arrivedAt === flightId && (
         <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
           <JourneyPlaneButton language={language} onOpen={journeyDestination.onOpen} reducedMotion={reducedMotion} />
         </div>
