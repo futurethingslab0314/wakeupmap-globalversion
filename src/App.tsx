@@ -14,7 +14,6 @@ import { getIdentityPresenceState, getInitialIdentityState, normalizeIdentityNam
 import { getRecordCity, getRecordCountry, uiText, UiLanguage } from "./i18n";
 import { getHeaderAnimationState, getLanguageToggleState, getMobileNavVisibility, getMobileView } from "./layoutState";
 import {
-  getMobileCurrentBaseLabelClassName,
   getMobileMainHeaderControlsClassName,
   getMobileMainHeaderIdentityRowClassName,
   getMobileMainHeaderTitleClassName,
@@ -870,6 +869,7 @@ export default function App() {
           language={language}
           rotation={rotation}
           onRotationChange={setRotation}
+          mobileJourneyFlight={isMobileViewport}
           journeyDestination={postcard ? {id: postcard.event.id, point: postcard.event.point,
             onOpen: () => setPostcardOpen(true)} : undefined}
           preserveJourneyView={showJourney && selectedRecord?.id === journey?.record?.id && !!journeyEntryId}
@@ -1096,20 +1096,6 @@ export default function App() {
               </div>
 
               {renderMapToolbar()}
-
-              <div className="pointer-events-auto flex flex-col gap-3 border border-black/10 bg-white/90 p-3 backdrop-blur-sm">
-                <p className={getMobileCurrentBaseLabelClassName()}>
-                  {currentBase ? `${text.currentBaseReady} // ${currentBase.label}` : text.currentBaseMissing}
-                </p>
-                <button
-                  onClick={locateCurrentBase}
-                  disabled={currentBaseLoading}
-                  className="inline-flex w-fit items-center gap-2 border border-black/10 bg-white px-3 py-2 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-black disabled:text-gray-300"
-                >
-                  {currentBaseLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-                  {text.refreshCurrentBase}
-                </button>
-              </div>
 
               <motion.div
                 initial={{ opacity: 0, y: -10 }}
@@ -1340,7 +1326,7 @@ export default function App() {
       </p>}
 
       {postcard && <JourneyPostcard event={postcard.event} record={postcard.record}
-        userName={postcard.userName} language={language} open={postcardOpen} onDismiss={() => setPostcardOpen(false)}
+        userName={postcard.userName} language={language} mobile={isMobileViewport} open={postcardOpen} onDismiss={() => setPostcardOpen(false)}
         onAccept={() => {
           setJourney(current => current?.record?.id === postcard.record.id ? current : postcard.journey);
           setSelectedRecord(postcard.record);

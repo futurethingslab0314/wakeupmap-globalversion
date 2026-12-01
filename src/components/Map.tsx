@@ -45,7 +45,33 @@ interface MapProps {
   todayRecords?: NotionRecord[];
   journeyDestination?: { id: string; point: [number, number]; onOpen: () => void };
   preserveJourneyView?: boolean;
+  mobileJourneyFlight?: boolean;
   onSelectGroup?: (records: NotionRecord[]) => void;
+}
+
+function JourneyPlaneButton({ language, onOpen, reducedMotion }: {
+  language: UiLanguage;
+  onOpen: () => void;
+  reducedMotion: boolean | null;
+}) {
+  return (
+    <motion.div initial={reducedMotion ? false : {opacity: 0, x: -24, y: 62, rotate: -24, scale: 0.12}}
+      animate={{opacity: 1, x: 0, y: 0, rotate: 0, scale: 1}}
+      transition={{duration: reducedMotion ? 0 : 0.95, ease: "easeOut"}}>
+      <motion.button type="button" onClick={onOpen}
+        animate={reducedMotion ? undefined : {y: [0, -9, 0], rotate: [0, 3, 0]}}
+        transition={{duration: 2.25, repeat: Infinity, ease: "easeInOut"}}
+        className="pointer-events-auto flex min-h-20 w-36 flex-col items-center justify-center gap-1 rounded-sm text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2">
+        <svg aria-hidden="true" viewBox="0 0 104 68" className="h-14 w-24 drop-shadow-[2px_4px_0_#15151538]">
+          <path d="M7 29 98 6 72 62 49 44 35 55 32 39Z" fill="#fffdf4" stroke="#151515" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M32 39 98 6 49 44 35 55Z" fill="#d8f3c6" stroke="#151515" strokeWidth="2" strokeLinejoin="round" />
+        </svg>
+        <span className="border border-black bg-[#fffdf4] px-2 py-1">
+          {language === "zh" ? "打開明信片" : "Open postcard"}
+        </span>
+      </motion.button>
+    </motion.div>
+  );
 }
 
 const Map: React.FC<MapProps> = ({ 
@@ -61,7 +87,7 @@ const Map: React.FC<MapProps> = ({
   isWakeupMode = false,
   todayRecords = [],
   onSelectGroup,
-  journeyDestination, preserveJourneyView,
+  journeyDestination, preserveJourneyView, mobileJourneyFlight = false,
 }: MapProps) => {
   const records = useMemo(() => layerFilter === "reservations" ? [] : actualRecords, [actualRecords, layerFilter]);
   const latestRecordId = useMemo(() => getLatestRecord(actualRecords)?.id, [actualRecords]);
@@ -103,12 +129,12 @@ const Map: React.FC<MapProps> = ({
       return;
     }
     const flight = animate(0, 1, {
-      duration: 5.2,
+      duration: mobileJourneyFlight ? 1.2 : 5.2,
       ease: "linear",
       onUpdate: progress => {
-        const spin = Math.min(progress / 0.62, 1);
-        const turn = Math.min(Math.max((progress - 0.62) / 0.18, 0), 1);
-        const zoom = Math.max((progress - 0.80) / 0.20, 0);
+        const spin = mobileJourneyFlight ? 0 : Math.min(progress / 0.62, 1);
+        const turn = mobileJourneyFlight ? progress : Math.min(Math.max((progress - 0.62) / 0.18, 0), 1);
+        const zoom = mobileJourneyFlight ? progress : Math.max((progress - 0.80) / 0.20, 0);
         const turnEase = turn * turn * (3 - 2 * turn);
         const zoomEase = zoom * zoom * (3 - 2 * zoom);
         onRotationChange([start[0] + 360 * spin + longitudeDelta * turnEase,
@@ -118,7 +144,7 @@ const Map: React.FC<MapProps> = ({
       onComplete: settle,
     });
     return () => flight.stop();
-  }, [flightId, flightLatitude, flightLongitude, onRotationChange, reducedMotion]);
+  }, [flightId, flightLatitude, flightLongitude, onRotationChange, reducedMotion, mobileJourneyFlight]);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -708,32 +734,22 @@ const Map: React.FC<MapProps> = ({
           <rect width={800} height={600} fill="transparent" pointerEvents="all" />
           {arrivedAt === flightId && <Marker coordinates={[flightLongitude, flightLatitude]}>
             <circle r={getStableSvgSize(5, overlayScale)} fill="#00ff00" stroke="#111" />
-            <foreignObject
+            {!mobileJourneyFlight && <foreignObject
               x={-getStableSvgSize(92, overlayScale)} y={-getStableSvgSize(168, overlayScale)}
               width={getStableSvgSize(184, overlayScale)} height={getStableSvgSize(192, overlayScale)}
             >
               <div className="pointer-events-none flex h-full items-end justify-center pb-12">
-                <motion.div initial={reducedMotion ? false : {opacity: 0, x: -24, y: 62, rotate: -24, scale: 0.12}}
-                  animate={{opacity: 1, x: 0, y: 0, rotate: 0, scale: 1}}
-                  transition={{duration: reducedMotion ? 0 : 0.95, ease: "easeOut"}}>
-                  <motion.button type="button" onClick={journeyDestination.onOpen}
-                    animate={reducedMotion ? undefined : {y: [0, -9, 0], rotate: [0, 3, 0]}}
-                    transition={{duration: 2.25, repeat: Infinity, ease: "easeInOut"}}
-                    className="pointer-events-auto flex min-h-20 w-36 flex-col items-center justify-center gap-1 rounded-sm text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2">
-                    <svg aria-hidden="true" viewBox="0 0 104 68" className="h-14 w-24 drop-shadow-[2px_4px_0_#15151538]">
-                      <path d="M7 29 98 6 72 62 49 44 35 55 32 39Z" fill="#fffdf4" stroke="#151515" strokeWidth="2" strokeLinejoin="round" />
-                      <path d="M32 39 98 6 49 44 35 55Z" fill="#d8f3c6" stroke="#151515" strokeWidth="2" strokeLinejoin="round" />
-                    </svg>
-                    <span className="border border-black bg-[#fffdf4] px-2 py-1">
-                      {language === "zh" ? "打開明信片" : "Open postcard"}
-                    </span>
-                  </motion.button>
-                </motion.div>
+                <JourneyPlaneButton language={language} onOpen={journeyDestination.onOpen} reducedMotion={reducedMotion} />
               </div>
-            </foreignObject>
+            </foreignObject>}
           </Marker>}
         </>}
       </ComposableMap>
+      {mobileJourneyFlight && journeyDestination && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
+          <JourneyPlaneButton language={language} onOpen={journeyDestination.onOpen} reducedMotion={reducedMotion} />
+        </div>
+      )}
     </div>
   );
 };
