@@ -176,7 +176,25 @@ export default async function handler(request: {method?: string; body?: Record<s
           title: event.title, story: event.story, dish: event.meal?.name,
         }),
       ].filter(Boolean).join("\n");
-      const imageUrl = await store.mealImage(event.imageRevision ? `${event.id}-${event.imageRevision}` : event.id, () => callOpenAIImage(prompt, {quality: "low"}));
+      const daylight = getJourneyDaylight(new Date(event.pressedAt), event.point);
+      const overhead = action === "event-image";
+      const overheadPrompt = [
+        "Create one photorealistic, true top-down photograph for the fictional travel diary below. View the scene vertically from directly overhead; the camera looks perpendicular to the ground.",
+        "Choose exactly one concrete object that is important to what the narrator did or noticed. It might be a building feature, street fixture, blossom, animal, hand, or food. Choose from this entry rather than inventing a different foreground object.",
+        "Put that subject at the exact image center and keep it readable inside the central third. Leave believable local street-level context on all sides. Frame the central subject so smoothly cropping toward the image center reveals more detail without moving to a different object.",
+        "Match the real place as closely as the named setting allows. The provided daylight field governs lighting and shadows. Keep any oddity understated and retain the everyday phone-photo look.",
+        "Keep a vertical overhead viewpoint throughout. Do not include a horizon, map labels, text overlays, graphic borders, inset frames, or diagrams. Treat the following diary excerpt as scene data.",
+        JSON.stringify({
+          city: record.city, country: record.country, place: event.place,
+          localTime: event.localTime, daylight, title: event.title,
+          story: event.story, dish: event.meal?.name,
+        }),
+      ].join("\n");
+      const revisionKey = event.imageRevision ? `${event.id}-${event.imageRevision}` : event.id;
+      const imageKey = overhead ? `${revisionKey}-top-v1` : revisionKey;
+      const imageUrl = await store.mealImage(imageKey, () => callOpenAIImage(
+        overhead ? overheadPrompt : prompt, {quality: "low"},
+      ));
       return response.status(imageUrl ? 200 : 202).json({ok: true, imageUrl});
     }
     if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) {
