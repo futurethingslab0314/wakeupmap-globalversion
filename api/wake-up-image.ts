@@ -1,4 +1,6 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
+import { breakfastLight } from "../src/server/services/breakfastLight.js";
+import { loadWorldCities } from "../src/server/services/worldCities.js";
 
 type WakeUpImageBody = {
   awakeningRecord?: boolean;
@@ -648,7 +650,25 @@ export default async function handler(
     let imageStarted=false;
     try{
       const recipe=await prepareImageRecipe(body);
-      const breakfast:StoredBreakfast={recipe:recipe.recipe,recipeZh:recipe.recipeZh,imagePrompt:buildImagePrompt(body.city,body.country,recipe),imageUrl:store.imageUrl,imageStorageKey:store.imageStorageKey};
+      let city: ReturnType<typeof loadWorldCities>[number] | undefined;
+      try {
+        city = loadWorldCities(body.recordedAtIso).find(item =>
+          normalize(item.city) === normalize(body.city!) && normalize(item.country) === normalize(body.country!));
+      } catch {
+        // City lookup is optional when the record has insufficient location data.
+      }
+      const numberProperty = (...aliases: string[]) =>
+        p[Object.keys(p).find(name => aliases.includes(normalize(name))) || ""]?.number;
+      const latitude = numberProperty("latitude") ?? city?.latitude;
+      const longitude = numberProperty("longitude", "longtitude") ?? city?.longitude;
+      const point: [number, number] | undefined = typeof latitude === "number" && typeof longitude === "number"
+        && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? [latitude, longitude] : undefined;
+      const sameTarget = normalize(read(["wakeuphere_target_city"])) === normalize(body.city)
+        && normalize(read(["wakeuphere_target_country"])) === normalize(body.country);
+      const timeZone = city?.timezone || (sameTarget ? read(["wakeuphere_target_timezone"]) : undefined);
+      const imagePrompt = buildImagePrompt(body.city,body.country,recipe)
+        + " " + breakfastLight(new Date(body.recordedAtIso), timeZone, point);
+      const breakfast:StoredBreakfast={recipe:recipe.recipe,recipeZh:recipe.recipeZh,imagePrompt,imageUrl:store.imageUrl,imageStorageKey:store.imageStorageKey};
       const requested=await store.write({...receipt.job,phase:"image_requested",breakfast,updatedAt:Date.now()},receipt.etag);
       if(!requested)return pending();
       receipt=requested;imageStarted=true;
