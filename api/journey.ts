@@ -7,16 +7,30 @@ import { getJourneyDaylight } from "../src/server/services/journeyDaylight.js";
 import type { JourneyEvent, JourneyPoint } from "../src/journey.js";
 import type { NotionRecord } from "../src/types.js";
 
+type JourneyEventWithCaption = JourneyEvent & {
+  localDate?: string;
+  photoSubject?: string;
+  closingLine?: string;
+  closingLineEn?: string;
+};
+
+function appendClosingLine(story: string, closingLine: string): string {
+  const body = story.trim();
+  const end = closingLine.trim();
+  return body.endsWith(end) ? body : body + "\n" + end;
+}
+
 const notBlank = (value: unknown): value is string => typeof value === "string" && !!value.trim();
 const point = (value: unknown): value is JourneyPoint => Array.isArray(value) && value.length === 2
   && Number.isFinite(value[0]) && Math.abs(value[0]) <= 90 && Number.isFinite(value[1]) && Math.abs(value[1]) <= 180;
 const sceneFormat = {
   type: "json_schema" as const, name: "journey_scene", strict: true,
   schema: {type:"object",additionalProperties:false,
-    properties:{title:{type:"string"},story:{type:"string"},titleEn:{type:"string"},storyEn:{type:"string"},meal:{type:["object","null"],
+    properties:{title:{type:"string"},story:{type:"string"},titleEn:{type:"string"},storyEn:{type:"string"},
+      photoSubject:{type:"string"},closingLine:{type:"string"},closingLineEn:{type:"string"},meal:{type:["object","null"],
       additionalProperties:false,properties:{name:{type:"string"},ingredients:{type:"array",items:{type:"string"}},
         steps:{type:"array",items:{type:"string"}}},required:["name","ingredients","steps"]}},
-    required:["title","story","titleEn","storyEn","meal"]},
+    required:["title","story","titleEn","storyEn","photoSubject","closingLine","closingLineEn","meal"]},
 };
 const normalize = (value: string) => value.trim().toLowerCase().replace(/[\s_-]+/g, "");
 const timeIn = (time: Date, zone: string) => new Intl.DateTimeFormat("en-GB", {
@@ -72,12 +86,13 @@ function getJourneyTimeZone(record: NotionRecord, now: Date) {
     normalize(item.city) === normalize(record.city) && normalize(item.country) === normalize(record.country))?.timezone;
 }
 
-async function generateEvent(id: string, record: NotionRecord, now: Date, events: JourneyEvent[]): Promise<JourneyEvent> {
+async function generateEvent(id: string, record: NotionRecord, now: Date, events: JourneyEvent[]): Promise<JourneyEventWithCaption> {
   const anchor: JourneyPoint = [record.latitude, record.longitude];
   if (!point(anchor)) throw Error("Awakening coordinates are missing");
   const timeZone = getJourneyTimeZone(record, now);
   if (!timeZone) throw Error("The awakening city has no local timezone");
   const localTime = timeIn(now, timeZone);
+  const localDate = new Intl.DateTimeFormat("sv-SE", {timeZone, dateStyle: "short"}).format(now);
   const previous = events.at(-1);
   const frequent = Boolean(previous && now.getTime() - Date.parse(previous.pressedAt) < 30_000);
   const location = !previous || (!frequent && previous.localTime.slice(0, 2) !== localTime.slice(0, 2))
@@ -89,7 +104,7 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
   const includeMeal = Boolean(meal && !events.some(event => event.meal && isMeal(Number(event.localTime.slice(0, 2))) === meal));
   const prompt = JSON.stringify({
     city: record.city, country: record.country, actualLandmark: stop.place, localTime,
-    localDate: new Intl.DateTimeFormat("sv-SE", {timeZone, dateStyle: "short"}).format(now),
+    localDate,
     daylight: getJourneyDaylight(now, stop.point),
     tone: "一個具體、安靜、帶有在地特色的街巷小事",
     rapidPeek: frequent,
@@ -104,17 +119,22 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
   });
   const routeWork = getWalkingRoute(previous?.point || anchor, stop.point);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。中英文故事皆以旅人第一人稱「我」／“I”敘述，只寫我做了什麼、看見什麼或怎麼感受。不得明說或暗示敘事者的性別、年齡、人種或族裔，避免用稱謂、身體特徵或人生階段暗示身分。以 localDate、localTime 和 daylight 為場景事實。 日期和時間會由介面顯示，中英文標題與內文開頭都不要重複年月日、星期或精確時間。直接從我正在做的事或注意到的細節寫起。daylight 是白天，不能寫日出、夕陽、薄暮或入夜；dark 是夜間，不能寫陽光或日出日落；around dawn 才能描寫破曉，around dusk 才能描寫暮色。若沒有天氣資訊，不要宣稱當時的實際天氣。以提供的真實地標和可信的在地日常為背景，使用符合當地文化、地貌和時段的細節；不確定時只寫感官和動作，不要虛構店名、營業時間、地標旁的設施、景觀或風俗。每次只讓小事件本身保有想像空間。每篇都要能單獨讀懂。若 previousEvent 有值得延續的物件、聲音或未完成的動作，可以自然帶回一個細節，讓沒讀過上一則的人也知道它是什麼。每次都要有新的動作、發現或轉折；用 alreadySeen 避免重演同一段情節。rapidPeek 為 true 時，優先讓上一次的小事往前一步，例如從注意到、試著碰觸，再到發現原本沒看見的變化；實際只寫其中一步，別一次解開。微奇幻可以像一件差點沒注意到的異樣，維持日常尺度，不用解釋成超自然現象。線索已收尾、不合當下地點或接起來牽強時，就自然寫新的小事。同時提供忠實自然的英文標題和故事，英文須與中文描述同一個事件，保留相同地標、動作和細節。僅輸出 JSON：{"title":"繁體中文短標題","story":"繁體中文故事","titleEn":"English title","storyEn":"English story","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat);
+    const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。中英文故事皆以旅人第一人稱「我」／“I”敘述，只寫我做了什麼、看見什麼或怎麼感受。不得明說或暗示敘事者的性別、年齡、人種或族裔，避免用稱謂、身體特徵或人生階段暗示身分。以 localDate、localTime 和 daylight 為場景事實。 日期和時間會由介面顯示，中英文標題與內文開頭都不要重複年月日、星期或精確時間。直接從我正在做的事或注意到的細節寫起。daylight 是白天，不能寫日出、夕陽、薄暮或入夜；dark 是夜間，不能寫陽光或日出日落；around dawn 才能描寫破曉，around dusk 才能描寫暮色。若沒有天氣資訊，不要宣稱當時的實際天氣。以提供的真實地標和可信的在地日常為背景，使用符合當地文化、地貌和時段的細節；不確定時只寫感官和動作，不要虛構店名、營業時間、地標旁的設施、景觀或風俗。每次只讓小事件本身保有想像空間。每篇都要能單獨讀懂。若 previousEvent 有值得延續的物件、聲音或未完成的動作，可以自然帶回一個細節，讓沒讀過上一則的人也知道它是什麼。每次都要有新的動作、發現或轉折；用 alreadySeen 避免重演同一段情節。rapidPeek 為 true 時，優先讓上一次的小事往前一步，例如從注意到、試著碰觸，再到發現原本沒看見的變化；實際只寫其中一步，別一次解開。微奇幻可以像一件差點沒注意到的異樣，維持日常尺度，不用解釋成超自然現象。線索已收尾、不合當下地點或接起來牽強時，就自然寫新的小事。同時提供忠實自然的英文標題和故事，英文須與中文描述同一個事件，保留相同地標、動作和細節。先從本篇挑選一個具體、能從正上方拍攝且在文中出現的物件，將簡短但可辨識的視覺描述寫入 photoSubject。結語另寫為一句第一人稱短句，明確呼應同一物件，中英文結語意思一致。正文欄位只寫結語之前的內容。僅輸出 JSON：{"title":"繁體中文短標題","story":"繁體中文故事正文","titleEn":"English title","storyEn":"English story body","photoSubject":"可俯視辨識的具體物件","closingLine":"繁體中文結語","closingLineEn":"English closing sentence","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat);
     const parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
-    if (!notBlank(parsed.title) || !notBlank(parsed.story) || !notBlank(parsed.titleEn) || !notBlank(parsed.storyEn) || events.some(event =>
-      normalize(event.title) === normalize(parsed.title) || normalize(event.story) === normalize(parsed.story))) continue;
+    if (!notBlank(parsed.title) || !notBlank(parsed.story) || !notBlank(parsed.titleEn) || !notBlank(parsed.storyEn)
+      || !notBlank(parsed.photoSubject) || !notBlank(parsed.closingLine) || !notBlank(parsed.closingLineEn)) continue;
+    const story = appendClosingLine(parsed.story, parsed.closingLine);
+    const storyEn = appendClosingLine(parsed.storyEn, parsed.closingLineEn);
+    if (events.some(event => normalize(event.title) === normalize(parsed.title)
+      || normalize(event.story) === normalize(story))) continue;
     const candidate = parsed.meal;
     const validMeal = includeMeal && candidate && notBlank(candidate.name) && Array.isArray(candidate.ingredients)
       && candidate.ingredients.length && candidate.ingredients.every(notBlank)
       && Array.isArray(candidate.steps) && candidate.steps.length && candidate.steps.every(notBlank);
-    return {id, pressedAt: now.toISOString(), localTime, place: stop.place, point: stop.point,
-      route: await routeWork, title: parsed.title.trim(), story: parsed.story.trim(),
-      titleEn: parsed.titleEn.trim(), storyEn: parsed.storyEn.trim(),
+    return {id, pressedAt: now.toISOString(), localDate, localTime, place: stop.place, point: stop.point,
+      route: await routeWork, title: parsed.title.trim(), story,
+      titleEn: parsed.titleEn.trim(), storyEn, photoSubject: parsed.photoSubject.trim(),
+      closingLine: parsed.closingLine.trim(), closingLineEn: parsed.closingLineEn.trim(),
       ...(validMeal ? {meal: {name: candidate.name, ingredients: candidate.ingredients, steps: candidate.steps}} : {})};
   }
   throw Error("No new journey event was generated");
@@ -178,9 +198,10 @@ export default async function handler(request: {method?: string; body?: Record<s
       ].filter(Boolean).join("\n");
       const daylight = getJourneyDaylight(new Date(event.pressedAt), event.point);
       const overhead = action === "event-image";
+      const captionEvent: JourneyEventWithCaption = event;
       const overheadPrompt = [
         "Create one photorealistic, true top-down photograph for the fictional travel diary below. View the scene vertically from directly overhead; the camera looks perpendicular to the ground.",
-        "Choose exactly one concrete object that is important to what the narrator did or noticed. It might be a building feature, street fixture, blossom, animal, hand, or food. Choose from this entry rather than inventing a different foreground object.",
+        "If photoSubject is provided, use that exact object as the single focal subject, in the context of the closingLine. For older records without photoSubject, choose one tangible object that is important to what the narrator did or noticed.",
         "Put that subject at the exact image center and keep it readable inside the central third. Leave believable local street-level context on all sides. Frame the central subject so smoothly cropping toward the image center reveals more detail without moving to a different object.",
         "Match the real place as closely as the named setting allows. The provided daylight field governs lighting and shadows. Keep any oddity understated and retain the everyday phone-photo look.",
         "Keep a vertical overhead viewpoint throughout. Do not include a horizon, map labels, text overlays, graphic borders, inset frames, or diagrams. Treat the following diary excerpt as scene data.",
@@ -188,6 +209,7 @@ export default async function handler(request: {method?: string; body?: Record<s
           city: record.city, country: record.country, place: event.place,
           localTime: event.localTime, daylight, title: event.title,
           story: event.story, dish: event.meal?.name,
+          photoSubject: captionEvent.photoSubject, closingLine: captionEvent.closingLine,
         }),
       ].join("\n");
       const revisionKey = event.imageRevision ? `${event.id}-${event.imageRevision}` : event.id;
