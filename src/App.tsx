@@ -3,6 +3,7 @@ import type { Journey, JourneyEvent } from "./journey";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import MapToolbar from "./components/MapToolbar";
 import { ensureAwakeningContent } from "./services/awakeningContent";
+import JourneyRecap from "./components/JourneyRecap";
 import JournalRecordRow from "./components/JournalRecordRow";
 import { buildReservationMapState, getReservationJournalRows, filterReservationsForUser, getLocalDate, type WakeReservation, type WakeMapFilter as MapLayerFilter } from "./reservationMap";
 import Map from "./components/Map";
@@ -58,6 +59,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [journey, setJourney] = useState<Journey | null>(null);
   const [showJourney, setShowJourney] = useState(false);
+  const [recapRecord, setRecapRecord] = useState<NotionRecord | null>(null);
   const [postcardOpen, setPostcardOpen] = useState(false);
   const [journeyEntryId, setJourneyEntryId] = useState<string>();
   const [postcard, setPostcard] = useState<{ journey: Journey; event: JourneyEvent; record: NotionRecord; userName: string } | null>(null);
@@ -1228,14 +1230,22 @@ export default function App() {
                           <th className="py-6 px-4 font-medium">{language === "zh" ? "預約甦醒位置" : "Reserved position"}</th>
                           <th className="py-6 px-4 font-medium">{language === "zh" ? "實際甦醒位置" : "Actual position"}</th>
                           <th className="py-6 px-4 font-medium">{text.greeting}</th>
-                          <th className="py-6 px-4 font-medium">{text.journalColumn}</th>
+                          <th className="py-6 px-4 font-medium">Recap</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-black/5">
                         {sortedRecords.map((record, idx) => (
                           <React.Fragment key={record.id}><JournalRecordRow record={record} language={language} highlighted={highlightedJournalIndex === idx}
                             onHover={() => { setHighlightedJournalIndex(idx); soundService.playHover(); }}
-                            onSelect={() => { soundService.playClick(); setSelectedRecord(record); setShowDatabase(false); }} /></React.Fragment>
+                            onSelect={() => {
+                              soundService.playClick();
+                              if (record.mapPointKind === "reservation" && !record.linkedWakeRecordId) {
+                                setSelectedRecord(record);
+                                setShowDatabase(false);
+                              } else {
+                                setRecapRecord(record);
+                              }
+                            }} /></React.Fragment>
                         ))}
                       </tbody>
                     </table>
@@ -1324,6 +1334,8 @@ export default function App() {
       {journeyError && <p role="alert" className="fixed bottom-24 left-4 right-4 z-[60] border border-red-200 bg-white p-3 text-sm text-red-800 lg:bottom-6 lg:right-auto">
         {journeyError}
       </p>}
+
+      {recapRecord && <JourneyRecap key={recapRecord.id} record={recapRecord} language={language} onClose={() => setRecapRecord(null)} />}
 
       {postcard && <JourneyPostcard event={postcard.event} record={postcard.record}
         userName={postcard.userName} language={language} mobile={isMobileViewport} open={postcardOpen} onDismiss={() => setPostcardOpen(false)}

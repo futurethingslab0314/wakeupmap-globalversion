@@ -3,20 +3,20 @@ import type {Journey, JourneyEvent, JourneyPoint} from "../journey";
 import {uiText, type UiLanguage} from "../i18n";
 import {getJourneyEventImage} from "../services/journey";
 
-const eventTitle = (event: JourneyEvent, language: UiLanguage) =>
+export const eventTitle = (event: JourneyEvent, language: UiLanguage) =>
   language === "en" ? event.titleEn || event.title : event.title;
 
-function EventImage({event,userName,language}:{key?: string;event:JourneyEvent;userName:string;language:UiLanguage}) {
+export function EventImage({event,userName,language,recordId}:{key?:string;event:JourneyEvent;userName:string;language:UiLanguage;recordId?:string}) {
   const [url,setUrl]=useState("");
   const [failed,setFailed]=useState(false);
   const [retry,setRetry]=useState(0);
   const meal=event.meal;
   useEffect(()=>{
     let active=true;
-    getJourneyEventImage(userName,event.id).then(image=>{if(active)setUrl(image);})
+    getJourneyEventImage(userName,event.id,recordId).then(image=>{if(active)setUrl(image);})
       .catch(()=>{if(active)setFailed(true);});
     return ()=>{active=false;};
-  },[event.id,userName,retry]);
+  },[event.id,userName,recordId,retry]);
   return <div className="space-y-2">
     {url ? <img className="max-h-80 w-full object-cover" src={url} alt={meal?.name || eventTitle(event, language)} /> :
       failed ? <button type="button" className="underline text-xs" onClick={()=>{setFailed(false);setRetry(value=>value+1);}}>

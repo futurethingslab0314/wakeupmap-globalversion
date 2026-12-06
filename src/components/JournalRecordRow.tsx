@@ -24,6 +24,6 @@ export default function JournalRecordRow({record,language,highlighted,onHover,on
     {pending || !record.greeting?.trim() || record.greeting.startsWith("AWAKE //") ? '—' : record.greeting}
    </div>
   </td>
-  <td className="px-4 py-4 align-top"><button onClick={onSelect} className="min-h-10 whitespace-nowrap text-[9px] uppercase tracking-widest text-gray-500 transition-colors hover:text-black focus-visible:outline focus-visible:outline-2">{uiText[language].viewDetails}</button></td>
+  <td className="px-4 py-4 align-top"><button onClick={onSelect} className="min-h-10 whitespace-nowrap text-[9px] uppercase tracking-widest text-gray-500 transition-colors hover:text-black focus-visible:outline focus-visible:outline-2">{pending ? uiText[language].viewDetails : 'Recap'}</button></td>
  </tr>;
 }

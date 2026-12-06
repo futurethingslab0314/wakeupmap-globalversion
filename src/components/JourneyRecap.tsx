@@ -1,0 +1,149 @@
+import React, {useEffect, useRef, useState} from "react";
+import {ChevronLeft, ChevronRight, X} from "lucide-react";
+import {ComposableMap, Geographies, Geography, Marker, Sphere} from "react-simple-maps";
+import {getRecordCity, getRecordCountry, getRecordStory, type UiLanguage} from "../i18n";
+import {getJournalDateLabel} from "../journalTable";
+import type {Journey} from "../journey";
+import {readJourneyRecap} from "../services/journey";
+import type {NotionRecord} from "../types";
+import {EventImage, eventTitle} from "./JourneyDetails";
+
+export default function JourneyRecap({record, language, onClose}: {
+  key?: string;
+  record: NotionRecord;
+  language: UiLanguage;
+  onClose: () => void;
+}) {
+  const zh = language === "zh";
+  const dialog = useRef<HTMLDialogElement>(null);
+  const iframe = useRef<HTMLIFrameElement>(null);
+  const detail = useRef<HTMLElement>(null);
+  const [journey, setJourney] = useState<Journey>();
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [overview, setOverview] = useState(false);
+  const events = journey?.events ?? [];
+  const event = events.find(item => item.id === selectedId);
+  const step = event ? events.indexOf(event) + 1 : 0;
+  const city = getRecordCity(record, language);
+  const country = getRecordCountry(record, language);
+  const title = event ? eventTitle(event, language) : zh ? "第一次甦醒" : "First awakening";
+  const story = event ? (zh ? event.story : event.storyEn || event.story) : getRecordStory(record, language);
+  const hasLocation = Number.isFinite(record.latitude) && Number.isFinite(record.longitude);
+
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+
+  useEffect(() => {
+    if (!record.userName) return;
+    let active = true;
+    readJourneyRecap(record.userName, record.id).then(result => {
+      if (active) setJourney({...result, events: [...result.events].sort((a, b) => a.pressedAt.localeCompare(b.pressedAt))});
+    }).catch(() => {
+      if (active) setFailed(true);
+    });
+    return () => { active = false; };
+  }, [record.id, record.userName, retry]);
+
+  const notify = () => {
+    iframe.current?.contentWindow?.postMessage({
+      type: "journey-map",
+      mode: overview ? "recap-overview" : "recap",
+      anchor: [record.latitude, record.longitude],
+      anchorLabel: zh ? "甦醒位置" : "Awakening location",
+      events: events.map(item => ({...item, title: eventTitle(item, language)})),
+      eventId: selectedId,
+      language,
+    }, window.location.origin);
+  };
+
+  useEffect(notify, [record.latitude, record.longitude, journey, selectedId, overview, language]);
+  useEffect(() => {
+    detail.current?.scrollTo(0, 0);
+  }, [selectedId]);
+  useEffect(() => {
+    function select({origin, source, data}: MessageEvent) {
+      if (origin !== window.location.origin || source !== iframe.current?.contentWindow || data?.type !== "journey-map-select") return;
+      if (data.id === null || journey?.events.some(item => item.id === data.id)) {
+        setSelectedId(data.id ?? undefined);
+        setOverview(false);
+      }
+    }
+    window.addEventListener("message", select);
+    return () => window.removeEventListener("message", select);
+  }, [journey]);
+
+  function go(index: number) {
+    setSelectedId(events[index - 1]?.id);
+    setOverview(false);
+  }
+
+  return (
+    <dialog ref={dialog} aria-label={zh ? "旅程回顧" : "Journey recap"}
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#dfe4db] p-0 text-[#171a16]">
+      {hasLocation && <iframe ref={iframe} src="/journey-map.html" onLoad={notify}
+        title={zh ? "一整天的城市路線" : "The day’s city route"} className="absolute inset-0 h-full w-full border-0" />}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 p-3 md:p-5">
+        <div className="border border-black bg-[#f7f5ea] px-3 py-2 shadow-[3px_3px_0_#151515]">
+          <h2 className="text-xl font-bold leading-none">Recap</h2>
+          <p className="mt-1 font-mono text-xs">{getJournalDateLabel(record)} · {city}</p>
+        </div>
+        <button type="button" onClick={onClose} aria-label={zh ? "關閉回顧" : "Close recap"}
+          className="pointer-events-auto grid size-11 place-items-center border border-black bg-[#f7f5ea]">
+          <X aria-hidden="true" className="size-5" />
+        </button>
+      </header>
+
+      {hasLocation && <button type="button" onClick={() => go(0)}
+        aria-label={zh ? "回到甦醒位置" : "Return to the awakening location"}
+        className="absolute bottom-[46%] left-3 z-10 w-20 border border-black bg-[#f7f5ea] p-1 shadow-[3px_3px_0_#151515] md:bottom-5 md:left-5 md:w-32">
+        <ComposableMap width={140} height={130} projection="geoOrthographic"
+          projectionConfig={{rotate: [-record.longitude, -record.latitude, 0], scale: 59}} className="block w-full">
+          <Sphere stroke="#242922" strokeWidth={1} fill="#e4e8dc" />
+          <Geographies geography="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json">
+            {({geographies}) => geographies.map(geo => <Geography key={geo.rsmKey} geography={geo} fill="#afb7a9" stroke="#f7f5ea" strokeWidth={0.45} />)}
+          </Geographies>
+          <Marker coordinates={[record.longitude, record.latitude]}>
+            <circle r={5} fill="#63ff0c" stroke="#222" strokeWidth={1.5} />
+          </Marker>
+        </ComposableMap>
+        <span className="block truncate text-center font-mono text-[10px]">{city}</span>
+      </button>}
+
+      <section aria-label={zh ? "旅程段落" : "Journey chapters"}
+        className="absolute inset-x-0 bottom-0 z-10 flex h-[44%] min-h-0 flex-col border-t border-black bg-[#f7f5ea] md:inset-x-auto md:bottom-6 md:right-5 md:top-20 md:h-auto md:w-[min(38vw,440px)] md:border">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-black/20 px-3">
+          <button type="button" onClick={() => go(step - 1)} disabled={step === 0}
+            aria-label={zh ? "上一段" : "Previous chapter"} className="grid size-11 place-items-center disabled:opacity-25"><ChevronLeft aria-hidden="true" /></button>
+          <select aria-label={zh ? "選擇旅程段落" : "Select a chapter"} value={step} onChange={e => go(Number(e.target.value))}
+            className="min-h-11 min-w-0 flex-1 truncate bg-transparent text-sm font-semibold">
+            <option value={0}>{zh ? "第一次甦醒" : "First awakening"}</option>
+            {events.map((item, index) => <option key={item.id} value={index + 1}>{item.localTime} · {eventTitle(item, language)}</option>)}
+          </select>
+          <button type="button" onClick={() => go(step + 1)} disabled={step >= events.length}
+            aria-label={zh ? "下一段" : "Next chapter"} className="grid size-11 place-items-center disabled:opacity-25"><ChevronRight aria-hidden="true" /></button>
+        </div>
+        <article ref={detail} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 md:p-6">
+          <p className="font-mono text-xs text-[#465043]">{event ? `${event.localTime} · ${event.place}` : `${city} · ${country}`}</p>
+          <h3 className="text-2xl font-bold leading-tight">{title}</h3>
+          {!event && record.greeting && <p className="font-semibold" dir="auto">{record.greeting}</p>}
+          <p className="whitespace-pre-line text-sm leading-relaxed">{story || (zh ? "這一段還沒有故事。" : "There’s no story for this chapter yet.")}</p>
+          {event && record.userName ? <EventImage key={event.id} event={event} recordId={record.id} userName={record.userName} language={language} /> :
+            record.imageUrl && <img className="h-auto w-full" src={record.imageUrl} alt={zh ? "甦醒早餐" : "Awakening breakfast"} />}
+          {failed ? <button type="button" className="min-h-11 underline" onClick={() => { setFailed(false); setRetry(value => value + 1); }}>
+            {zh ? "重試載入旅程路線" : "Retry loading the route"}
+          </button> : !journey && record.userName ? <p role="status" className="text-xs">{zh ? "正在載入當天路線…" : "Loading the day’s route…"}</p> : null}
+        </article>
+        {events.length > 0 && <button type="button" aria-pressed={overview} onClick={() => setOverview(value => !value)}
+          className="min-h-11 shrink-0 border-t border-black/20 px-4 text-left text-sm font-semibold">
+          {overview ? (zh ? "回到這一段路線" : "Back to this leg") : (zh ? "看整天的路線" : "View the full day’s route")}
+        </button>}
+      </section>
+    </dialog>
+  );
+}

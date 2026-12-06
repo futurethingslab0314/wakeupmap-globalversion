@@ -214,8 +214,8 @@ export default async function handler(request: {method?: string; body?: Record<s
   response: {status(code: number): {json(payload: unknown): unknown}; setHeader?(name: string, value: string): void}) {
   response.setHeader?.("Cache-Control", "no-store");
   if (request.method !== "POST") return response.status(405).json({error: "Method Not Allowed"});
-  const {userName, action, requestId, eventId} = request.body || {};
-  if (!notBlank(userName) || !["read", "peek", "meal-image", "event-image"].includes(String(action))) {
+  const {userName, action, requestId, eventId, recordId} = request.body || {};
+  if (!notBlank(userName) || !["read", "recap", "peek", "meal-image", "event-image"].includes(String(action))) {
     return response.status(400).json({error: "Missing journey user or action"});
   }
   const apiKey = process.env.NOTION_API_KEY, databaseId = process.env.NOTION_DATABASE_ID;
@@ -224,16 +224,36 @@ export default async function handler(request: {method?: string; body?: Record<s
   try {
     const now = new Date();
     const dailyId = getDailyAwakeningId(userName, now);
-    const row = await findWakeAcknowledgementPage(dailyId, {apiKey, databaseId}, "wakeupmap_daily_id")
+    const historical = action === "recap" || (action === "event-image" && recordId !== undefined);
+    if (historical && (typeof recordId !== "string" || !/^(?:[\da-f]{32}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.test(recordId))) {
+      return response.status(400).json({error:"Invalid awakening record"});
+    }
+    const row = historical
+      ? await fetch(`https://api.notion.com/v1/pages/${recordId}`, {
+          headers: {Authorization: `Bearer ${apiKey}`, "Notion-Version": "2022-06-28"},
+          signal: AbortSignal.timeout(15000),
+        }).then(async result => {
+          if (result.status === 404) return undefined;
+          if (!result.ok) throw Error(`Awakening lookup failed (${result.status})`);
+          const page = await result.json();
+          const clean = (id: string) => id.replaceAll("-", "").toLowerCase();
+          if (page.archived || page.in_trash || clean(page.parent?.database_id || "") !== clean(databaseId)) return undefined;
+          return page;
+        })
+      : await findWakeAcknowledgementPage(dailyId, {apiKey, databaseId}, "wakeupmap_daily_id")
       .catch(error => {
         if (action === "read" && (error as Error).message === "Wake record lookup failed (400)") return undefined;
         throw error;
       });
+    if (historical && !row) return response.status(404).json({error:"Awakening not found"});
     if (!row) return response.status(action === "read" ? 200 : 409).json({ok: action === "read", record: null, events: [], presses: []});
     const record = normalizePage(row);
+    if (historical && (!record.userName || record.userName.trim().toLowerCase() !== userName.trim().toLowerCase())) {
+      return response.status(404).json({error:"Awakening not found"});
+    }
     stage = "storage";
     const store = createJourneyStore(record.id);
-    if (action === "read") {
+    if (action === "read" || action === "recap") {
       const {state} = await store.read();
       return response.status(200).json({ok: true, record, events: state.events, presses: state.presses});
     }

@@ -10,6 +10,32 @@ let layers;
 window.addEventListener('message',({origin,source,data})=>{
   if(origin!==location.origin || source!==parent || data?.type!=='journey-map')return;
   const {anchor,events,eventId,mode,presses=[],language}=data;
+  if (mode === "recap" || mode === "recap-overview") {
+    layers?.remove();
+    layers=L.layerGroup().addTo(map);
+    map.invalidateSize();
+    const active=events.find(item=>item.id===eventId);
+    const start=L.circleMarker(anchor,{radius:9,color:'#171717',weight:2,fillColor:active?'#fff':'#0f0',fillOpacity:1})
+      .addTo(layers).bindTooltip(data.anchorLabel);
+    const select=id=>parent.postMessage({type:"journey-map-select",id},location.origin);
+    start.on('click',()=>select(null));
+    window.drawJourneyNodes(map,layers,events,[],{
+      activeId:eventId,ordered:true,onSelect:select,
+      groupLabel:count=>language==="zh"?`展開 ${count} 個偷看節點`:`Expand ${count} moments`,
+    });
+    if (active?.route?.length>1) L.polyline(active.route,{color:'#177e30',weight:6,interactive:false}).addTo(layers);
+    const points=mode==="recap-overview"
+      ? [anchor,...events.flatMap(item=>[item.point,...item.route])]
+      : active ? [active.point,...active.route] : [anchor];
+    const desktop=map.getSize().x>=768;
+    map.fitBounds(L.latLngBounds(points),{
+      maxZoom:mode==="recap-overview"?15:17,
+      paddingTopLeft:[44,80],
+      paddingBottomRight:desktop?[Math.min(map.getSize().x*.38,440)+40,48]:[30,map.getSize().y*.46+20],
+      animate:false,
+    });
+    return;
+  }
   const overview=mode==="overview";
   const event=events.find(item=>item.id===eventId)||events.at(-1);
   layers?.remove();

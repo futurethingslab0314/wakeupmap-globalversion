@@ -12,6 +12,9 @@ async function request(userName: string, action: string, values: Record<string, 
 export async function readJourney(userName: string): Promise<Journey> {
   return (await request(userName, "read")).data;
 }
+export async function readJourneyRecap(userName: string, recordId: string): Promise<Journey> {
+  return (await request(userName, "recap", {recordId})).data;
+}
 export async function peekJourney(userName: string, clientPressedAt: string): Promise<Journey> {
   const requestId = crypto.randomUUID();
   const clientTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -24,18 +27,18 @@ export async function peekJourney(userName: string, clientPressedAt: string): Pr
 }
 const pendingImages = new Map<string, Promise<string>>();
 
-export function getJourneyEventImage(userName: string, eventId: string): Promise<string> {
-  const key = JSON.stringify([userName, eventId]);
+export function getJourneyEventImage(userName: string, eventId: string, recordId?: string): Promise<string> {
+  const key = JSON.stringify([userName, eventId, recordId]);
   const pending = pendingImages.get(key);
   if (pending) return pending;
-  const image = pollJourneyImage(userName, eventId).finally(() => pendingImages.delete(key));
+  const image = pollJourneyImage(userName, eventId, recordId).finally(() => pendingImages.delete(key));
   pendingImages.set(key, image);
   return image;
 }
 
-async function pollJourneyImage(userName: string, eventId: string): Promise<string> {
+async function pollJourneyImage(userName: string, eventId: string, recordId?: string): Promise<string> {
   for (let attempt = 0; attempt < 72; attempt++) {
-    const {data, pending} = await request(userName, "event-image", {eventId});
+    const {data, pending} = await request(userName, "event-image", {eventId, ...(recordId ? {recordId} : {})});
     if (!pending) return data.imageUrl;
     await new Promise(resolve => setTimeout(resolve, 3000));
   }
