@@ -268,7 +268,7 @@ export default async function handler(request: {method?: string; body?: Record<s
       const overheadPrompt = [
         "Create one photorealistic, true top-down photograph for the fictional travel diary below. View the scene vertically from directly overhead; the camera looks perpendicular to the ground.",
         "If photoSubject is provided, use that exact object as the single focal subject, in the context of the closingLine. For older records without photoSubject, choose one tangible object that is important to what the narrator did or noticed.",
-        "Put that subject at the exact image center and keep it readable inside the central third. Leave believable local street-level context on all sides. Frame the central subject so smoothly cropping toward the image center reveals more detail without moving to a different object.",
+        "Compose a wider overhead street scene first: show a substantial stretch of the street or courtyard, with nearby sidewalks, street corners, roofs, street furniture, or ground texture appropriate to the mapped location. Keep the story subject at the exact center and unobstructed, occupying about 12–20 percent of the image width. Within the middle horizontal band, preserve enough identifiable surroundings for a wide-screen crop. A continuous crop toward the midpoint should reveal more detail of the same subject. For a large building, center the feature named in the story while keeping the surrounding block visible.",
         "Match the real place as closely as the named setting allows. The provided daylight field governs lighting and shadows. Keep any oddity understated and retain the everyday phone-photo look.",
         "Keep a vertical overhead viewpoint throughout. Do not include a horizon, map labels, text overlays, graphic borders, inset frames, or diagrams. Treat the following diary excerpt as scene data.",
         JSON.stringify({
@@ -279,7 +279,7 @@ export default async function handler(request: {method?: string; body?: Record<s
         }),
       ].join("\n");
       const revisionKey = event.imageRevision ? `${event.id}-${event.imageRevision}` : event.id;
-      const imageKey = overhead ? `${revisionKey}-top-v1` : revisionKey;
+      const imageKey = overhead ? `${revisionKey}-top-v2` : revisionKey;
       const imageUrl = await store.mealImage(imageKey, () => callOpenAIImage(
         overhead ? overheadPrompt : prompt, {quality: "low"},
       ));
