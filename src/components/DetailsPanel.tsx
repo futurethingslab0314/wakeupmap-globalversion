@@ -2,7 +2,8 @@ import React from "react";
 import { NotionRecord } from "../types";
 import { getRecordCity, getRecordCountry, getRecordRecipe, getRecordStory, uiText, UiLanguage } from "../i18n";
 import { motion, AnimatePresence } from "motion/react";
-import { X, Coffee, Globe2, Layers, RefreshCw } from "lucide-react";
+import { X, Coffee, Globe2, Layers, RefreshCw, ChevronRight } from "lucide-react";
+import { getJournalDateLabel } from "../journalTable";
 import { getBreakfastImageFrameClassName } from "../detailsPanelStyles";
 import { isRecordPreparing } from "../recordSync";
 import { getCityVisitCount, getCountryVisitStats } from "../mapSelection";
@@ -128,10 +129,19 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
             </button>
           </div>
 
-          {canOpenRecap && <nav className="mb-5 flex gap-4 border-b border-black/10 text-xs" aria-label={text.locationData}>
-            {[text.awakeningLog, text.locationData, "Recap"].map((label,index)=>
-              <button key={label} type="button" onClick={()=>changeView(index)} aria-pressed={view===index}
-                className={`pb-2 ${view===index?"border-b-2 border-accent-neon font-bold":"text-gray-500"}`}>{label}</button>)}
+          {canOpenRecap && <nav className="mb-5 border-b border-black/10" aria-label={text.locationData}>
+            <div className="flex items-center gap-3 text-xs sm:gap-4">
+              {[text.awakeningLog, text.locationData].map((label,index)=>
+                <button key={label} type="button" onClick={()=>changeView(index)} aria-pressed={view===index}
+                  className={`min-h-11 text-left ${view===index?"border-b-2 border-accent-neon font-bold":"text-gray-500"}`}>{label}</button>)}
+              <button type="button" onClick={()=>changeView(2)} aria-keyshortcuts="ArrowRight"
+                className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1 font-bold text-black">
+                Recap <ChevronRight aria-hidden="true" className="size-4" />
+              </button>
+            </div>
+            <p className="pb-2 text-right font-mono text-[10px] text-gray-500">
+              {language === "zh" ? "按 → 或向右滑" : "Press → or swipe right"}
+            </p>
           </nav>}
           {/* Content */}
           <div className="flex-1 relative overflow-hidden group/scroll">
@@ -140,10 +150,10 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
               onTouchEnd={event=>{const start=swipe.current; const touch=event.changedTouches[0]; swipe.current=undefined;
                 if(!canOpenRecap || !start || !touch)return;
                 const x=touch.clientX-start.x, y=touch.clientY-start.y;
-                if(Math.abs(x)>65 && Math.abs(x)>Math.abs(y)*1.7) changeView(view+(x<0?1:-1));}}>
+                if(x>65 && x>Math.abs(y)*1.7) changeView(2);}}>
               {canOpenRecap && record && view === 1 ? <section className="space-y-4">
                 <h3 className="text-xl font-semibold">{getRecordCity(record,language)} · {getRecordCountry(record,language)}</h3>
-                <p className="font-mono text-xs">{record.latitude.toFixed(4)}, {record.longitude.toFixed(4)}</p>
+                <p className="font-mono text-xs">{getJournalDateLabel(record)} · {record.latitude.toFixed(4)}, {record.longitude.toFixed(4)}</p>
                 {record.wakeEventId && <WakeAcknowledgementDetails record={record} language={language} />}
               </section> :
               group ? (

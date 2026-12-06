@@ -17,6 +17,5 @@ export default function ReservationDetails({record,language,actualRecord}:{recor
  ];
  return <section className="space-y-6"><h3 className="font-mono text-sm font-bold uppercase tracking-widest text-[#a95018]">{zh?'預約甦醒位置':'Reserved awakening position'}</h3>
   <dl className="divide-y divide-black/10 border-y border-black/10">{rows.map(([label,value])=><div key={label} className="space-y-2 py-4"><dt className="font-mono text-[11px] tracking-wide text-gray-500">{label}</dt><dd className="break-words font-mono text-base text-gray-900">{value||'—'}</dd></div>)}</dl>
-  <p className="font-mono text-xs leading-relaxed text-gray-500">{zh?'今天以預約城市的當地日期為準。鬧鐘響起並按下確認鍵後，才會出現黑色的實際甦醒位置；該城市依按鈕時間選址，並非 GPS 所在地。':'Today follows the reserved city’s local date. The black actual awakening point appears after an alarm acknowledgement. It is selected by button time, not GPS.'}</p>
  </section>;
 }

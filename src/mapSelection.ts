@@ -87,6 +87,13 @@ export function getLatestRecordForUser(records: NotionRecord[], userName: string
   return getLatestRecord(matchedRecords);
 }
 
+export function getLocationDetailsRecord(selection: NotionRecord, records: NotionRecord[]): NotionRecord | null {
+  if (selection.mapPointKind !== "reservation") return selection;
+  const actualRecords = records.filter(record => record.mapPointKind !== "reservation");
+  return actualRecords.find(record => record.id === selection.linkedWakeRecordId)
+    ?? getLatestRecordForUser(actualRecords, selection.userName ?? "");
+}
+
 export function filterRecordsForUser(records: NotionRecord[], userName: string): NotionRecord[] {
   const normalizedUserName = userName.trim().toLowerCase();
   if (!normalizedUserName) {

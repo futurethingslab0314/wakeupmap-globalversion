@@ -9,11 +9,12 @@ import {readJourneyRecap} from "../services/journey";
 import type {NotionRecord} from "../types";
 import {EventImage, eventTitle} from "./JourneyDetails";
 
-export default function JourneyRecap({record, language, initialEventId, onClose}: {
+export default function JourneyRecap({record, language, initialEventId, startAtLatest = false, onClose}: {
   key?: string;
   record: NotionRecord;
   language: UiLanguage;
   initialEventId?: string;
+  startAtLatest?: boolean;
   onClose: () => void;
 }) {
   const zh = language === "zh";
@@ -25,10 +26,10 @@ export default function JourneyRecap({record, language, initialEventId, onClose}
   const [journey, setJourney] = useState<Journey>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [selectedId, setSelectedId] = useState<string>(initialEventId);
+  const [selectedId, setSelectedId] = useState<string | null | undefined>(initialEventId ?? (startAtLatest ? undefined : null));
   const [overview, setOverview] = useState(false);
   const events = journey?.events ?? [];
-  const event = events.find(item => item.id === selectedId);
+  const event = selectedId === undefined ? events.at(-1) : events.find(item => item.id === selectedId);
   const step = event ? events.indexOf(event) + 1 : 0;
   const city = getRecordCity(record, language);
   const country = getRecordCountry(record, language);
@@ -60,7 +61,7 @@ export default function JourneyRecap({record, language, initialEventId, onClose}
       anchor: [record.latitude, record.longitude],
       anchorLabel: zh ? "甦醒位置" : "Awakening location",
       events: events.map(item => ({...item, title: eventTitle(item, language)})),
-      eventId: selectedId,
+      eventId: event?.id,
       language,
     }, window.location.origin);
   };
@@ -68,12 +69,12 @@ export default function JourneyRecap({record, language, initialEventId, onClose}
   useEffect(notify, [record.latitude, record.longitude, journey, selectedId, overview, language]);
   useEffect(() => {
     detail.current?.scrollTo(0, 0);
-  }, [selectedId]);
+  }, [event?.id]);
   useEffect(() => {
     function select({origin, source, data}: MessageEvent) {
       if (origin !== window.location.origin || source !== iframe.current?.contentWindow || data?.type !== "journey-map-select") return;
       if (data.id === null || journey?.events.some(item => item.id === data.id)) {
-        setSelectedId(data.id ?? undefined);
+        setSelectedId(data.id ?? null);
         setOverview(false);
       }
     }
@@ -82,7 +83,7 @@ export default function JourneyRecap({record, language, initialEventId, onClose}
   }, [journey]);
 
   function go(index: number) {
-    setSelectedId(events[index - 1]?.id);
+    setSelectedId(events[index - 1]?.id ?? null);
     setOverview(false);
   }
 
@@ -93,6 +94,12 @@ export default function JourneyRecap({record, language, initialEventId, onClose}
       exit={reducedMotion ? {opacity: 0} : {x: "100%"}}
       transition={{duration: reducedMotion ? 0 : 0.28, ease: "easeInOut"}} aria-label={zh ? "旅程回顧" : "Journey recap"}
       onCancel={event => { event.preventDefault(); onClose(); }}
+      onKeyDown={event => {
+        if (event.key === "ArrowLeft" && !(event.target instanceof Element && event.target.closest("input, select, textarea, [contenteditable]"))) {
+          event.preventDefault();
+          onClose();
+        }
+      }}
       className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#dfe4db] p-0 text-[#171a16]">
       {hasLocation && <iframe ref={iframe} src="/journey-map.html" onLoad={notify}
         title={zh ? "一整天的城市路線" : "The day’s city route"} className="absolute inset-0 h-full w-full border-0" />}
@@ -145,8 +152,8 @@ export default function JourneyRecap({record, language, initialEventId, onClose}
             const start = backSwipe.current;
             const touch = event.changedTouches[0];
             backSwipe.current = undefined;
-            if (start && touch && touch.clientX - start.x > 70 &&
-                touch.clientX - start.x > Math.abs(touch.clientY - start.y) * 1.7) onClose();
+            if (start && touch && start.x - touch.clientX > 70 &&
+                start.x - touch.clientX > Math.abs(touch.clientY - start.y) * 1.7) onClose();
           }}
           onTouchCancel={() => { backSwipe.current = undefined; }}
           className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 md:p-6">

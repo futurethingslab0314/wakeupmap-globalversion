@@ -23,6 +23,7 @@ import { getCompletedRecordFromSnapshot, isRecordPreparing } from "./recordSync"
 import {
   filterRecordsForUser,
   getLatestRecord,
+  getLocationDetailsRecord,
   getLatestRecordForUser,
   getLatestRecordsForDateByUser,
   getRecordsSortedByRecordedAt,
@@ -125,6 +126,7 @@ export default function App() {
   const showIdentityEmptyState = isNameConfirmed && !loading && visibleRecords.length === 0 && personalReservationState.targets.length === 0 && !showWakeupToday;
   const hasReadyBreakfastRefresh = !!selectedRecord && readyBreakfastRecordId === selectedRecord.id;
 
+  const locationRecords = React.useMemo(() => getRecordsSortedByRecordedAt(visibleRecords), [visibleRecords]);
   const sortedRecords = React.useMemo(() => {
     return getRecordsSortedByRecordedAt(getReservationJournalRows(visibleRecords, personalReservationState.targets));
   }, [visibleRecords, personalReservationState.targets]);
@@ -650,19 +652,35 @@ export default function App() {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const openJournalRecord = useCallback((record: NotionRecord) => {
+  const openLocationDetails = useCallback((selection: NotionRecord) => {
+    const record = getLocationDetailsRecord(selection, records);
+    if (!record) return;
     soundService.playClick();
     setAwakeningDetailsId(undefined);
     setSelectedRecord(record);
     setSelectedCountry(null);
     setSelectedGroup(null);
     setShowDatabase(false);
+  }, [records]);
+
+  const openRecap = useCallback((record: NotionRecord) => {
+    soundService.playClick();
+    setAwakeningDetailsId(undefined);
+    setJourneyEntryId(undefined);
+    setRecapRecord(record);
   }, []);
 
   // Keyboard Navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (loading || error || showEntryScreen || recapRecord) return;
+      if (e.key === "ArrowRight" && selectedRecord && !selectedGroup && !showDatabase &&
+          selectedRecord.mapPointKind !== "reservation" &&
+          !(e.target instanceof Element && e.target.closest("input, select, textarea, [contenteditable]"))) {
+        e.preventDefault();
+        openRecap(selectedRecord);
+        return;
+      }
       if (e.target instanceof Element && e.target.closest("button, input, select, textarea, a, [contenteditable]")) return;
 
       if (e.key === "ArrowDown") {
@@ -674,12 +692,10 @@ export default function App() {
           return;
         }
         // Older (Next in sorted list)
-        if (sortedRecords.length === 0) return;
-        const currentIndex = selectedRecord ? sortedRecords.findIndex(r => r.id === selectedRecord.id) : -1;
-        const nextIndex = (currentIndex + 1) % sortedRecords.length;
-        setSelectedRecord(sortedRecords[nextIndex]);
-        setSelectedCountry(null);
-        soundService.playClick();
+        if (locationRecords.length === 0) return;
+        const currentIndex = selectedRecord ? locationRecords.findIndex(r => r.id === selectedRecord.id) : -1;
+        const nextIndex = (currentIndex + 1) % locationRecords.length;
+        openLocationDetails(locationRecords[nextIndex]);
       } else if (e.key === "ArrowUp") {
         if (showDatabase) {
           if (!sortedRecords.length) return;
@@ -689,16 +705,14 @@ export default function App() {
           return;
         }
         // Newer (Previous in sorted list)
-        if (sortedRecords.length === 0) return;
-        const currentIndex = selectedRecord ? sortedRecords.findIndex(r => r.id === selectedRecord.id) : sortedRecords.length;
-        const prevIndex = (currentIndex - 1 + sortedRecords.length) % sortedRecords.length;
-        setSelectedRecord(sortedRecords[prevIndex]);
-        setSelectedCountry(null);
-        soundService.playClick();
+        if (locationRecords.length === 0) return;
+        const currentIndex = selectedRecord ? locationRecords.findIndex(r => r.id === selectedRecord.id) : locationRecords.length;
+        const prevIndex = (currentIndex - 1 + locationRecords.length) % locationRecords.length;
+        openLocationDetails(locationRecords[prevIndex]);
       } else if (e.key === "Enter") {
         if (showDatabase && sortedRecords.length > 0) {
           const record = sortedRecords[highlightedJournalIndex];
-          if (record) openJournalRecord(record);
+          if (record) openLocationDetails(record);
         }
       } else if (e.key === "ArrowLeft") {
         // Move towards Review Journal (Left side)
@@ -719,7 +733,7 @@ export default function App() {
         } else if (!selectedRecord && !selectedCountry) {
           // If on Main (Center), go to Details (Right)
           if (sortedRecords.length > 0) {
-            setSelectedRecord(sortedRecords[0]);
+            openLocationDetails(getLatestRecord(visibleRecords) ?? sortedRecords[0]);
           }
         }
         soundService.playClick();
@@ -733,7 +747,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [loading, error, showDatabase, sortedRecords, selectedRecord, selectedCountry, showEntryScreen, recapRecord, highlightedJournalIndex, openJournalRecord]);
+  }, [loading, error, showDatabase, sortedRecords, selectedRecord, selectedCountry, showEntryScreen, recapRecord, highlightedJournalIndex, openLocationDetails, visibleRecords, locationRecords, selectedGroup, openRecap]);
 
   if (showEntryScreen) {
     return (
@@ -913,12 +927,7 @@ export default function App() {
           journeyDestination={postcard ? {id: postcard.event.id, point: postcard.event.point,
             onOpen: () => setPostcardOpen(true)} : undefined}
           preserveJourneyView={!!recapRecord && !!journeyEntryId}
-          onSelectRecord={(record) => {
-            soundService.playClick();
-            setAwakeningDetailsId(undefined);
-            setSelectedRecord(record);
-            setSelectedCountry(null);
-          }}
+          onSelectRecord={openLocationDetails}
           onSelectCountry={(country) => {
             setSelectedCountry(country);
             setSelectedRecord(null);
@@ -929,7 +938,7 @@ export default function App() {
           todayRecords={todayRecords}
           onSelectGroup={(group) => {
             soundService.playClick();
-            if (group.length === 1) { setSelectedRecord(group[0]); setSelectedGroup(null); }
+            if (group.length === 1) openLocationDetails(group[0]);
             else setSelectedGroup(group);
           }}
         />
@@ -1255,7 +1264,7 @@ export default function App() {
                         {sortedRecords.map((record, idx) => (
                           <React.Fragment key={record.id}><JournalRecordRow record={record} language={language} highlighted={highlightedJournalIndex === idx}
                             onHover={() => { setHighlightedJournalIndex(idx); soundService.playHover(); }}
-                            onSelect={() => openJournalRecord(record)} /></React.Fragment>
+                            onSelect={() => openLocationDetails(record)} /></React.Fragment>
                         ))}
                       </tbody>
                     </table>
@@ -1347,7 +1356,7 @@ export default function App() {
 
       <AnimatePresence>
         {recapRecord && <JourneyRecap key={recapRecord.id} record={recapRecord} language={language}
-          initialEventId={journeyEntryId}
+          initialEventId={journeyEntryId} startAtLatest
           onClose={() => { setRecapRecord(null); setJourneyEntryId(undefined); }} />}
       </AnimatePresence>
 
@@ -1369,14 +1378,14 @@ export default function App() {
       <DetailsPanel
         record={selectedRecord}
         startOnAwakening={!!selectedRecord && selectedRecord.id === awakeningDetailsId}
-        onOpenRecap={record => { soundService.playClick(); setJourneyEntryId(undefined); setRecapRecord(record); }}
+        onOpenRecap={openRecap}
         country={selectedCountry}
         group={selectedGroup}
         records={showWakeupToday ? records : visibleRecords}
         language={language}
         awakeningContentError={awakeningContentError}
         onRetryAwakeningContent={() => setAwakeningRetry(value => value + 1)}
-        onSelectRecord={record => { setSelectedRecord(record); setSelectedGroup(null); setSelectedCountry(null); }}
+        onSelectRecord={openLocationDetails}
         hasBreakfastRefreshReady={hasReadyBreakfastRefresh}
         onRefreshBreakfast={hasReadyBreakfastRefresh ? refreshReadyBreakfast : undefined}
         onClose={() => {
@@ -1433,7 +1442,7 @@ export default function App() {
               if (showDatabase) {
                 setShowDatabase(false);
               } else if (sortedRecords.length > 0) {
-                setSelectedRecord(sortedRecords[0]);
+                openLocationDetails(getLatestRecord(visibleRecords) ?? sortedRecords[0]);
               }
             }}
             className={`${mobileNavVisibility.showRight ? "flex" : "hidden"} flex-1 h-full items-center justify-center border-l border-black active:bg-black/5 transition-colors`}
