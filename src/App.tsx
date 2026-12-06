@@ -502,7 +502,7 @@ export default function App() {
       onClick={() => void handleRoundAction(action)}
       disabled={wakeUpLoading || !!postcard}
       aria-busy={roundAction === action}
-      className={`flex min-w-0 items-center justify-center gap-1.5 font-mono font-bold text-black transition-colors hover:bg-black/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] disabled:cursor-wait disabled:opacity-65 ${mobile ? "px-1.5 text-[11px]" : "px-4 py-4 text-[12px]"} ${action === "peek" ? "border-l border-black" : ""}`}
+      className={`flex min-w-0 items-center justify-center gap-1.5 font-mono font-bold text-black transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] disabled:cursor-wait disabled:opacity-65 ${mobile ? "px-1.5 text-[11px]" : "px-4 py-4 text-[12px]"} ${action === "peek" ? "border-l border-black bg-white hover:bg-neutral-100" : "bg-accent-neon hover:bg-[#00e600]"}`}
     >
       {roundAction === action ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> :
         action === "wake" ? <Sun className="h-4 w-4 shrink-0" /> : null}
@@ -1038,7 +1038,7 @@ export default function App() {
 
         {/* Action Menu - Desktop only */}
         <div className="hidden lg:flex flex-col gap-6 pointer-events-auto pl-2">
-          <div className="grid grid-cols-2 border border-black bg-accent-neon shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
+          <div className="grid grid-cols-2 border border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
             {renderRoundButtons(false)}
           </div>
 
@@ -1428,7 +1428,7 @@ export default function App() {
           <AnimatePresence mode="wait">
             {mobileNavVisibility.showCenter && (
               <motion.div key="round-actions" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }} className="grid h-full flex-[3] grid-cols-2 bg-accent-neon">
+                exit={{ opacity: 0 }} className="grid h-full flex-[3] grid-cols-2">
                 {renderRoundButtons(true)}
               </motion.div>
             )}
