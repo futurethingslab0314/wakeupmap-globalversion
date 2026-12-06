@@ -64,7 +64,8 @@ export default function App() {
   const [journeyEntryId, setJourneyEntryId] = useState<string>();
   const [postcard, setPostcard] = useState<{ journey: Journey; event: JourneyEvent; record: NotionRecord; userName: string } | null>(null);
   const [journeyError, setJourneyError] = useState("");
-  const [wakeUpLoading, setWakeUpLoading] = useState(false);
+  const [roundAction, setRoundAction] = useState<"wake" | "peek" | null>(null);
+  const wakeUpLoading = roundAction !== null;
   const [error, setError] = useState<string | null>(null);
   const [showDatabase, setShowDatabase] = useState(false);
   const [showWakeupToday, setShowWakeupToday] = useState(false);
@@ -388,7 +389,7 @@ export default function App() {
     setShowJourney(false);
     const refresh = () => {
       if (!isNameConfirmed || !userName.trim() || document.hidden) return;
-      void readJourney(userName.trim()).then(data => {
+      void readJourney(userName.trim(), true).then(data => {
         if (active) setJourney(current => current && current.record?.id === data.record?.id
           && current.events.length > data.events.length ? current : data);
       }).catch(() => {});
@@ -399,8 +400,8 @@ export default function App() {
     return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
   }, [userName, isNameConfirmed]);
 
-  const handleWakeUpNow = async () => {
-    if (postcard) return;
+  const handleRoundAction = async (action: "wake" | "peek") => {
+    if (postcard || wakeUpLoading) return;
     const pressedAt = new Date().toISOString();
     const trimmedUserName = userName.trim();
     if (!trimmedUserName) {
@@ -408,15 +409,19 @@ export default function App() {
       return;
     }
 
-    setWakeUpLoading(true);
+    setRoundAction(action);
     setError(null);
     setJourneyError("");
 
     try {
-      const known = await readJourney(trimmedUserName);
-      if (known.record) {
+      const known = await readJourney(trimmedUserName, action === "peek");
+      if (action === "peek") {
+        if (!known.record) {
+          setJourneyError(language === "zh" ? "先按「甦醒」開啟旅程。" : "Wake up first to start a journey.");
+          return;
+        }
         try {
-          const next = await peekJourney(trimmedUserName, pressedAt);
+          const next = await peekJourney(trimmedUserName, pressedAt, known.record.id);
           if (!next.record || !next.event?.story?.trim()) throw Error("Missing journey story");
           setJourney(next);
           setSelectedRecord(null);
@@ -435,6 +440,14 @@ export default function App() {
         return;
       }
       setShowJourney(false);
+      if (known.record) {
+        setJourney(known);
+        setSelectedCountry(null);
+        setSelectedGroup(null);
+        setShowDatabase(false);
+        setSelectedRecord(known.record);
+        return;
+      }
       const wakeInput = {
         language,
         userName: trimmedUserName,
@@ -475,9 +488,26 @@ export default function App() {
     } catch (err: any) {
       setError(err.message);
     } finally {
-      setWakeUpLoading(false);
+      setRoundAction(null);
     }
   };
+
+  const renderRoundButtons = (mobile: boolean) => (["wake", "peek"] as const).map(action => (
+    <motion.button
+      key={action}
+      type="button"
+      whileTap={{ scale: 0.97 }}
+      onMouseEnter={mobile ? undefined : () => soundService.playHover()}
+      onClick={() => void handleRoundAction(action)}
+      disabled={wakeUpLoading || !!postcard}
+      aria-busy={roundAction === action}
+      className={`flex min-w-0 items-center justify-center gap-1.5 font-mono font-bold text-black transition-colors hover:bg-black/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] disabled:cursor-wait disabled:opacity-65 ${mobile ? "px-1.5 text-[11px]" : "px-4 py-4 text-[12px]"} ${action === "peek" ? "border-l border-black" : ""}`}
+    >
+      {roundAction === action ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> :
+        action === "wake" ? <Sun className="h-4 w-4 shrink-0" /> : null}
+      <span>{language === "zh" ? (action === "wake" ? "甦醒" : "偷看") : (action === "wake" ? "Wake Up" : "Peek")}</span>
+    </motion.button>
+  ));
 
   const findMorningLocations = useCallback(() => {
     soundService.playClick();
@@ -1001,29 +1031,9 @@ export default function App() {
 
         {/* Action Menu - Desktop only */}
         <div className="hidden lg:flex flex-col gap-6 pointer-events-auto pl-2">
-          {/* Prominent Wake Up Now Button */}
-          <motion.button
-            whileHover={{ scale: 1.02, x: 5 }}
-            whileTap={{ scale: 0.98 }}
-            onMouseEnter={() => soundService.playHover()}
-            onClick={handleWakeUpNow}
-            disabled={wakeUpLoading || !!postcard}
-            className={`flex items-center justify-center gap-3 border px-8 py-4 rounded-none font-mono text-[12px] font-bold uppercase tracking-[0.2em] transition-all overflow-hidden relative ${
-              wakeUpLoading
-                ? "bg-white text-black border-black/20 shadow-[4px_4px_0px_0px_rgba(0,0,0,0.1)]"
-                : "bg-accent-neon text-black border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] hover:shadow-[6px_6px_0px_0px_rgba(0,0,0,1)] hover:brightness-110"
-            }`}
-          >
-            {wakeUpLoading ? (
-              <Loader2 className="w-4 h-4 text-black animate-spin" />
-            ) : (
-              <Sun className="w-4 h-4 text-black" />
-            )}
-            <span className="text-black">
-              {wakeUpLoading ? text.generating : journey?.record ? text.peekNow : text.wakeUpNow}
-            </span>
-            <div className={`w-2 h-2 rounded-none animate-pulse ${wakeUpLoading ? "bg-black/30" : "bg-black"}`} />
-          </motion.button>
+          <div className="grid grid-cols-2 border border-black bg-accent-neon shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
+            {renderRoundButtons(false)}
+          </div>
 
 	          <div className="flex flex-col gap-4 mt-4">
 	            <motion.button
@@ -1405,29 +1415,12 @@ export default function App() {
             <ChevronLeft className="w-6 h-6 text-black" />
           </motion.button>
 
-          {/* Center - Wake Up Now (hidden when any panel is open) */}
           <AnimatePresence mode="wait">
             {mobileNavVisibility.showCenter && (
-              <motion.button
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={handleWakeUpNow}
-                disabled={wakeUpLoading || !!postcard}
-                className={`flex-[3] h-full flex items-center justify-center gap-2 font-mono text-[11px] font-bold uppercase tracking-[0.15em] transition-all ${
-                  wakeUpLoading
-                    ? "bg-white text-black"
-                    : "bg-accent-neon text-black"
-                }`}
-              >
-                {wakeUpLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Sun className="w-4 h-4" />
-                )}
-                <span>{wakeUpLoading ? text.generating : journey?.record ? text.peekNow : text.wakeUpNow}</span>
-              </motion.button>
+              <motion.div key="round-actions" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }} className="grid h-full flex-[3] grid-cols-2 bg-accent-neon">
+                {renderRoundButtons(true)}
+              </motion.div>
             )}
           </AnimatePresence>
 

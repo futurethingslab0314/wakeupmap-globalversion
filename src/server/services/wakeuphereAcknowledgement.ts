@@ -20,8 +20,11 @@ const metadata: Record<string, string> = {
   wakeuphere_distance_km: 'number', wakeuphere_delay_seconds: 'number',
 };
 
-export function getDailyAwakeningId(userName: string, pressed: Date) {
-  const date = getLocalDate(pressed, process.env.WAKEUPMAP_DAY_TIME_ZONE || 'Asia/Taipei');
+export function getDailyAwakeningId(userName: string, pressed: Date, previousDay = false) {
+  const localDate = getLocalDate(pressed, process.env.WAKEUPMAP_DAY_TIME_ZONE || 'Asia/Taipei');
+  const midnight = new Date(localDate + 'T00:00:00Z');
+  if (previousDay) midnight.setUTCDate(midnight.getUTCDate() - 1);
+  const date = previousDay ? midnight.toISOString().slice(0, 10) : localDate;
   return 'day:' + createHash('sha256').update(JSON.stringify([normalize(userName), date])).digest('hex');
 }
 

@@ -214,7 +214,7 @@ export default async function handler(request: {method?: string; body?: Record<s
   response: {status(code: number): {json(payload: unknown): unknown}; setHeader?(name: string, value: string): void}) {
   response.setHeader?.("Cache-Control", "no-store");
   if (request.method !== "POST") return response.status(405).json({error: "Method Not Allowed"});
-  const {userName, action, requestId, eventId, recordId} = request.body || {};
+  const {userName, action, requestId, eventId, recordId, carryPrevious} = request.body || {};
   if (!notBlank(userName) || !["read", "recap", "peek", "meal-image", "event-image"].includes(String(action))) {
     return response.status(400).json({error: "Missing journey user or action"});
   }
@@ -228,7 +228,7 @@ export default async function handler(request: {method?: string; body?: Record<s
     if (historical && (typeof recordId !== "string" || !/^(?:[\da-f]{32}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.test(recordId))) {
       return response.status(400).json({error:"Invalid awakening record"});
     }
-    const row = historical
+    let row = historical
       ? await fetch(`https://api.notion.com/v1/pages/${recordId}`, {
           headers: {Authorization: `Bearer ${apiKey}`, "Notion-Version": "2022-06-28"},
           signal: AbortSignal.timeout(15000),
@@ -245,6 +245,13 @@ export default async function handler(request: {method?: string; body?: Record<s
         if (action === "read" && (error as Error).message === "Wake record lookup failed (400)") return undefined;
         throw error;
       });
+    if (!historical && !row && carryPrevious === true && (action === "read" || action === "peek")) {
+      row = await findWakeAcknowledgementPage(getDailyAwakeningId(userName, now, true),
+        {apiKey, databaseId}, "wakeupmap_daily_id");
+    }
+    if (action === "peek" && recordId !== undefined && row?.id !== recordId) {
+      return response.status(409).json({error:"Active journey changed. Try again."});
+    }
     if (historical && !row) return response.status(404).json({error:"Awakening not found"});
     if (!row) return response.status(action === "read" ? 200 : 409).json({ok: action === "read", record: null, events: [], presses: []});
     const record = normalizePage(row);
