@@ -621,10 +621,21 @@ export default function App() {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
+  const openJournalRecord = useCallback((record: NotionRecord) => {
+    soundService.playClick();
+    if (record.mapPointKind === "reservation" && !record.linkedWakeRecordId) {
+      setSelectedRecord(record);
+      setShowDatabase(false);
+    } else {
+      setRecapRecord(record);
+    }
+  }, []);
+
   // Keyboard Navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (loading || error || showEntryScreen) return;
+      if (loading || error || showEntryScreen || recapRecord) return;
+      if (e.target instanceof Element && e.target.closest("button, input, select, textarea, a, [contenteditable]")) return;
 
       if (e.key === "ArrowDown") {
         if (showDatabase) {
@@ -658,9 +669,8 @@ export default function App() {
         soundService.playClick();
       } else if (e.key === "Enter") {
         if (showDatabase && sortedRecords.length > 0) {
-          setSelectedRecord(sortedRecords[highlightedJournalIndex]);
-          setShowDatabase(false);
-          soundService.playClick();
+          const record = sortedRecords[highlightedJournalIndex];
+          if (record) openJournalRecord(record);
         }
       } else if (e.key === "ArrowLeft") {
         // Move towards Review Journal (Left side)
@@ -695,7 +705,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [loading, error, showDatabase, records, selectedRecord, selectedCountry, showEntryScreen]);
+  }, [loading, error, showDatabase, sortedRecords, selectedRecord, selectedCountry, showEntryScreen, recapRecord, highlightedJournalIndex, openJournalRecord]);
 
   if (showEntryScreen) {
     return (
@@ -1237,15 +1247,7 @@ export default function App() {
                         {sortedRecords.map((record, idx) => (
                           <React.Fragment key={record.id}><JournalRecordRow record={record} language={language} highlighted={highlightedJournalIndex === idx}
                             onHover={() => { setHighlightedJournalIndex(idx); soundService.playHover(); }}
-                            onSelect={() => {
-                              soundService.playClick();
-                              if (record.mapPointKind === "reservation" && !record.linkedWakeRecordId) {
-                                setSelectedRecord(record);
-                                setShowDatabase(false);
-                              } else {
-                                setRecapRecord(record);
-                              }
-                            }} /></React.Fragment>
+                            onSelect={() => openJournalRecord(record)} /></React.Fragment>
                         ))}
                       </tbody>
                     </table>
