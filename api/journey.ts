@@ -40,48 +40,102 @@ const timeIn = (time: Date, zone: string) => new Intl.DateTimeFormat("en-GB", {
   timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 }).format(time);
 
-async function getLandmark(center: JourneyPoint, used: JourneyEvent[], city: string) {
-  const known = new Set([city, ...used.map(event => event.place)].map(normalize));
-  function pick(rows: Array<{point: unknown; name: unknown}>) {
-    for (const {point: coordinates, name} of rows) {
-      if (point(coordinates) && notBlank(name) && !known.has(normalize(name))) return {point: coordinates, place: name.trim()};
-    }
-    throw Error("No unvisited nearby landmark");
+function distanceMeters(from: JourneyPoint, to: JourneyPoint) {
+  const radians = Math.PI / 180;
+  const lat = (to[0] - from[0]) * radians;
+  const lon = (to[1] - from[1]) * radians;
+  const haversine = Math.sin(lat / 2) ** 2
+    + Math.cos(from[0] * radians) * Math.cos(to[0] * radians) * Math.sin(lon / 2) ** 2;
+  return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, haversine)));
+}
+
+function walkingBudget(events: JourneyEvent[], now: Date) {
+  const current = events.at(-1);
+  if (!current) return 1000;
+  // A new observation at the same stop does not reset the walking clock.
+  let arrival = current;
+  for (let index = events.length - 2; index >= 0; index--) {
+    const event = events[index];
+    if (distanceMeters(event.point, current.point) > 120) break;
+    arrival = event;
   }
-  const query = `[out:json][timeout:4];node(around:1600,${center[0]},${center[1]})["name"]["tourism"~"^(attraction|museum|gallery|viewpoint)$"];out 16;`;
+  const minutes = (now.getTime() - Date.parse(arrival.pressedAt)) / 60_000;
+  return minutes >= 10 ? Math.min(3500, Math.floor(minutes * 85)) : 0;
+}
+
+async function getLandmark(center: JourneyPoint, used: JourneyEvent[], city: string, budget: number) {
+  const known = new Set([city, ...used.map(event => event.place)].map(normalize));
+  const minDistance = Math.min(550, budget * 0.4);
+  const target = budget * 0.7;
+  const radius = Math.ceil(budget);
+  const around = `(around:${radius},${center[0]},${center[1]})`;
+  const query = `[out:json][timeout:5];(
+    nwr${around}["name"]["tourism"~"^(attraction|museum|gallery|viewpoint|artwork)$"];
+    nwr${around}["name"]["leisure"~"^(park|garden)$"];
+    nwr${around}["name"]["amenity"~"^(marketplace|library|cafe)$"];
+    nwr${around}["name"]["place"="square"];
+  );out center 70;`;
   const osm = new URL(process.env.WAKEUPMAP_OVERPASS_URL || "https://overpass.private.coffee/api/interpreter");
   osm.searchParams.set("data", query);
   const wiki = new URL("https://en.wikipedia.org/w/api.php");
-  wiki.search = new URLSearchParams({action:"query", list:"geosearch", gscoord:center.join("|"), gsradius:"1600", gslimit:"16", format:"json"}).toString();
+  wiki.search = new URLSearchParams({action:"query", list:"geosearch", gscoord:center.join("|"), gsradius:String(radius), gslimit:"50", format:"json"}).toString();
   const read = async (url: URL) => {
     const response = await fetch(url, {headers: {"User-Agent": "WakeUpMap/1.0 (https://wakeupmap-globalversion.vercel.app)"},
       signal: AbortSignal.timeout(6000)});
     if (!response.ok) throw Error("Landmark provider unavailable");
     return response.json();
   };
-  try {
-    return await Promise.any([
-      read(osm).then(data => pick((data.elements || []).map((entry: {lat: number; lon: number; tags?: Record<string, string>}) =>
-        ({point:[entry.lat, entry.lon],name:entry.tags?.["name:zh"] || entry.tags?.name})))),
-      read(wiki).then(data => pick((data.query?.geosearch || []).map((entry: {lat: number; lon: number; title: string}) =>
-        ({point:[entry.lat, entry.lon],name:entry.title})))),
-    ]);
-  } catch {
-    // A city pin remains usable when both landmark providers are unavailable.
+  const providers = await Promise.allSettled([
+    read(osm).then(data => (data.elements || []).map((entry: {
+      lat?: number; lon?: number; center?: {lat: number; lon: number}; tags?: Record<string, string>;
+    }) => ({point: [entry.lat ?? entry.center?.lat, entry.lon ?? entry.center?.lon],
+      name: entry.tags?.["name:zh"] || entry.tags?.name}))),
+    read(wiki).then(data => (data.query?.geosearch || []).map((entry: {lat: number; lon: number; title: string}) =>
+      ({point: [entry.lat, entry.lon], name: entry.title}))),
+  ]);
+  const candidates: Array<{point: JourneyPoint; place: string; distance: number}> = [];
+  for (const provider of providers) {
+    if (provider.status !== "fulfilled") continue;
+    for (const row of provider.value as Array<{point: unknown; name: unknown}>) {
+      if (!point(row.point) || !notBlank(row.name)) continue;
+      const distance = distanceMeters(center, row.point);
+      const name = normalize(row.name);
+      const coordinates = row.point;
+      if (distance < minDistance || distance > budget || known.has(name)
+        || used.some(event => distanceMeters(event.point, coordinates) < 120)
+        || candidates.some(other => distanceMeters(other.point, coordinates) < 120)) continue;
+      known.add(name);
+      candidates.push({point: coordinates, place: row.name.trim(), distance});
+    }
+  }
+  const ranked = candidates.sort((a, b) => Math.abs(a.distance - target) - Math.abs(b.distance - target));
+  for (let start = 0; start < Math.min(6, ranked.length); start += 3) {
+    const routes = await Promise.all(ranked.slice(start, start + 3).map(async candidate => {
+      const route = await getWalkingRoute(center, candidate.point);
+      if (!route || route.distance > budget) return;
+      return {point: candidate.point, place: candidate.place, route: route.points};
+    }));
+    const reachable = routes.find(Boolean);
+    if (reachable) return reachable;
   }
 }
 
-async function getWalkingRoute(from: JourneyPoint, to: JourneyPoint): Promise<JourneyPoint[]> {
-  if (from[0] === to[0] && from[1] === to[1]) return [];
+async function getWalkingRoute(from: JourneyPoint, to: JourneyPoint) {
   const base = process.env.WAKEUPMAP_WALKING_ROUTER || "https://routing.openstreetmap.de/routed-foot";
   const coordinates = [from, to].map(([lat, lon]) => `${lon},${lat}`).join(";");
   try {
     const response = await fetch(`${base.replace(/\/$/, "")}/route/v1/driving/${coordinates}?overview=simplified&geometries=geojson`, {signal: AbortSignal.timeout(6500)});
-    if (!response.ok) return [];
+    if (!response.ok) return;
     const result = await response.json();
-    const line = result.routes?.[0]?.geometry?.coordinates;
-    return Array.isArray(line) ? line.map(([lon, lat]: number[]) => [lat, lon]).filter(point) : [];
-  } catch { return []; }
+    const route = result.routes?.[0];
+    const line = route?.geometry?.coordinates;
+    if (!Number.isFinite(route?.distance) || route.distance <= 0 || !Array.isArray(line)) return;
+    const points = line.map(([lon, lat]: number[]) => [lat, lon]).filter(point) as JourneyPoint[];
+    if (points.length < 2 || distanceMeters(points[0], from) > 120 || distanceMeters(points.at(-1)!, to) > 120) return;
+    return {points, distance: route.distance as number};
+  } catch {
+    return undefined;
+  }
 }
 
 function getJourneyTimeZone(record: NotionRecord, now: Date) {
@@ -98,8 +152,8 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
   const localDate = new Intl.DateTimeFormat("sv-SE", {timeZone, dateStyle: "short"}).format(now);
   const previous = events.at(-1);
   const frequent = Boolean(previous && now.getTime() - Date.parse(previous.pressedAt) < 30_000);
-  const location = !previous || (!frequent && previous.localTime.slice(0, 2) !== localTime.slice(0, 2))
-    ? await getLandmark(anchor, events, record.city) : undefined;
+  const budget = frequent ? 0 : walkingBudget(events, now);
+  const location = budget ? await getLandmark(previous?.point || anchor, events, record.city, budget) : undefined;
   const stop = location || previous || {point: anchor, place: record.city_zh || record.city};
   const hour = Number(localTime.slice(0, 2));
   const greetingPeriod = hour >= 5 && hour < 12 ? "morning"
@@ -122,7 +176,6 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
     alreadySeen: events.map(event => ({title: event.title, story: event.story})),
     meal: includeMeal ? meal : null,
   });
-  const routeWork = getWalkingRoute(previous?.point || anchor, stop.point);
   for (let attempt = 0; attempt < 2; attempt++) {
     const text = await callOpenAIText(`寫一則虛構旅人的繁體中文小事件，60 至 100 字。中英文故事皆以旅人第一人稱「我」／“I”敘述，只寫我做了什麼、看見什麼或怎麼感受。不得明說或暗示敘事者的性別、年齡、人種或族裔，避免用稱謂、身體特徵或人生階段暗示身分。以 localDate、localTime 和 daylight 為場景事實。 日期和時間會由介面顯示，中英文標題與內文開頭都不要重複年月日、星期或精確時間。直接從我正在做的事或注意到的細節寫起。daylight 是白天，不能寫日出、夕陽、薄暮或入夜；dark 是夜間，不能寫陽光或日出日落；around dawn 才能描寫破曉，around dusk 才能描寫暮色。若沒有天氣資訊，不要宣稱當時的實際天氣。以提供的真實地標和可信的在地日常為背景，使用符合當地文化、地貌和時段的細節；不確定時只寫感官和動作，不要虛構店名、營業時間、地標旁的設施、景觀或風俗。每次只讓小事件本身保有想像空間。每篇都要能單獨讀懂。若 previousEvent 有值得延續的物件、聲音或未完成的動作，可以自然帶回一個細節，讓沒讀過上一則的人也知道它是什麼。每次都要有新的動作、發現或轉折；用 alreadySeen 避免重演同一段情節。rapidPeek 為 true 時，優先讓上一次的小事往前一步，例如從注意到、試著碰觸，再到發現原本沒看見的變化；實際只寫其中一步，別一次解開。微奇幻可以像一件差點沒注意到的異樣，維持日常尺度，不用解釋成超自然現象。線索已收尾、不合當下地點或接起來牽強時，就自然寫新的小事。同時提供忠實自然的英文標題和故事，英文須與中文描述同一個事件，保留相同地標、動作和細節。先從本篇挑選一個具體、能從正上方拍攝且在文中出現的物件，將簡短但可辨識的視覺描述寫入 photoSubject。結語另寫為一句第一人稱短句，明確呼應同一物件，中英文結語意思一致。正文欄位只寫結語之前的內容。另依 greetingPeriod 產生當地語言的一句簡短問候 localGreeting。morning 是早安，afternoon 是午安，evening 是晚安一類的自然入夜問候。使用該城市日常使用的語言及書寫系統，greetingLanguage 回傳 BCP 47 語言代碼。問候獨立於正文與結語。僅輸出 JSON：{"title":"繁體中文短標題","story":"繁體中文故事正文","titleEn":"English title","storyEn":"English story body","photoSubject":"可俯視辨識的具體物件","closingLine":"繁體中文結語","closingLineEn":"English closing sentence","localGreeting":"當地語言問候","greetingLanguage":"BCP 47 語言代碼","meal":{"name":"在地菜名","ingredients":["材料"],"steps":["步驟"]}}。meal 沒有指定餐別時回傳 null，材料要附份量。資料：${prompt}`, sceneFormat);
     const parsed = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ""));
@@ -139,7 +192,7 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
       && candidate.ingredients.length && candidate.ingredients.every(notBlank)
       && Array.isArray(candidate.steps) && candidate.steps.length && candidate.steps.every(notBlank);
     return {id, pressedAt: now.toISOString(), localDate, localTime, place: stop.place, point: stop.point,
-      route: await routeWork, title: parsed.title.trim(), story,
+      route: location?.route || [], title: parsed.title.trim(), story,
       titleEn: parsed.titleEn.trim(), storyEn, photoSubject: parsed.photoSubject.trim(),
       closingLine: parsed.closingLine.trim(), closingLineEn: parsed.closingLineEn.trim(),
       localGreeting: parsed.localGreeting.trim(), greetingLanguage: parsed.greetingLanguage.trim(),
