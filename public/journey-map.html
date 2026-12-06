@@ -30,8 +30,8 @@ window.addEventListener('message',({origin,source,data})=>{
     const desktop=map.getSize().x>=768;
     map.fitBounds(L.latLngBounds(points),{
       maxZoom:mode==="recap-overview"?15:17,
-      paddingTopLeft:[44,80],
-      paddingBottomRight:desktop?[Math.min(map.getSize().x*.38,440)+40,48]:[30,map.getSize().y*.46+20],
+      paddingTopLeft:desktop?[Math.min(map.getSize().x*.48,565)+30,70]:[30,62],
+      paddingBottomRight:desktop?[55,55]:[30,map.getSize().y*.46+20],
       animate:false,
     });
     return;

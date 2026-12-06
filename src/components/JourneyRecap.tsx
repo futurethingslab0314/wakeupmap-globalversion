@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from "react";
-import {ChevronLeft, ChevronRight} from "lucide-react";
+import {ChevronLeft, ChevronRight, X} from "lucide-react";
 import {motion, useReducedMotion} from "motion/react";
 import {ComposableMap, Geographies, Geography, Marker, Sphere} from "react-simple-maps";
 import {getRecordCity, getRecordCountry, getRecordStory, type UiLanguage} from "../i18n";
@@ -100,28 +100,23 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
           onClose();
         }
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#dfe4db] p-0 text-[#171a16]">
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#e6efda] p-0 text-gray-900">
       {hasLocation && <iframe ref={iframe} src="/journey-map.html" onLoad={notify}
         title={zh ? "一整天的城市路線" : "The day’s city route"} className="absolute inset-0 h-full w-full border-0" />}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-3 p-3 md:p-5">
-        <button type="button" onClick={onClose} aria-label={zh ? "返回地點資料" : "Back to location data"}
-          className="pointer-events-auto grid size-11 place-items-center border border-black bg-[#f7f5ea]">
-          <ChevronLeft aria-hidden="true" className="size-5" />
-        </button>
-        <div className="border border-black bg-[#f7f5ea] px-3 py-2 shadow-[3px_3px_0_#151515]">
-          <h2 className="text-xl font-bold leading-none">Recap</h2>
-          <p className="mt-1 font-mono text-xs">{getJournalDateLabel(record)} · {city}</p>
-        </div>
-      </header>
+      <div aria-hidden="true" className="recap-map-gradient pointer-events-none absolute inset-0" />
+      <button type="button" onClick={onClose} aria-label={zh ? "關閉回顧，返回地點資料" : "Close recap and return to location data"}
+        className="group absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 grid size-11 place-items-center rounded-full bg-white/65 transition-colors hover:bg-white focus-visible:outline-2 md:right-5 md:top-5">
+        <X aria-hidden="true" className="size-6 text-gray-600 group-hover:text-black" />
+      </button>
 
       {hasLocation && <button type="button" onClick={() => go(0)}
         aria-label={zh ? "回到甦醒位置" : "Return to the awakening location"}
-        className="absolute bottom-[46%] left-3 z-10 w-20 border border-black bg-[#f7f5ea] p-1 shadow-[3px_3px_0_#151515] md:bottom-5 md:left-5 md:w-32">
+        className="absolute bottom-[46%] left-3 z-10 w-20 rounded-full p-1 transition-colors hover:bg-white/30 focus-visible:outline-2 md:bottom-5 md:left-8 md:w-28">
         <ComposableMap width={140} height={130} projection="geoOrthographic"
           projectionConfig={{rotate: [-record.longitude, -record.latitude, 0], scale: 59}} className="block w-full">
-          <Sphere stroke="#242922" strokeWidth={1} fill="#e4e8dc" />
+          <Sphere stroke="#242922" strokeWidth={1} fill="#e6efda" />
           <Geographies geography="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json">
-            {({geographies}) => geographies.map(geo => <Geography key={geo.rsmKey} geography={geo} fill="#afb7a9" stroke="#f7f5ea" strokeWidth={0.45} />)}
+            {({geographies}) => geographies.map(geo => <Geography key={geo.rsmKey} geography={geo} fill="#afb7a9" stroke="#e6efda" strokeWidth={0.45} />)}
           </Geographies>
           <Marker coordinates={[record.longitude, record.latitude]}>
             <circle r={5} fill="#63ff0c" stroke="#222" strokeWidth={1.5} />
@@ -131,8 +126,11 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
       </button>}
 
       <section aria-label={zh ? "旅程段落" : "Journey chapters"}
-        className="absolute inset-x-0 bottom-0 z-10 flex h-[44%] min-h-0 flex-col border-t border-black bg-[#f7f5ea] md:inset-x-auto md:bottom-6 md:right-5 md:top-20 md:h-auto md:w-[min(38vw,440px)] md:border">
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-black/20 px-3">
+        className="absolute inset-x-0 bottom-0 z-10 flex h-[44%] min-h-0 flex-col px-5 pb-[var(--safe-bottom)] md:left-0 md:right-auto md:top-10 md:bottom-36 md:h-auto md:w-[min(40vw,480px)] md:px-8 md:pb-0 lg:px-12">
+        <p className="my-2 shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-gray-600 md:mb-5">
+          {getJournalDateLabel(record)} · {city}
+        </p>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-black/15">
           <button type="button" onClick={() => go(step - 1)} disabled={step === 0}
             aria-label={zh ? "上一段" : "Previous chapter"} className="grid size-11 place-items-center disabled:opacity-25"><ChevronLeft aria-hidden="true" /></button>
           <select aria-label={zh ? "選擇旅程段落" : "Select a chapter"} value={step} onChange={e => go(Number(e.target.value))}
@@ -156,7 +154,7 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
                 start.x - touch.clientX > Math.abs(touch.clientY - start.y) * 1.7) onClose();
           }}
           onTouchCancel={() => { backSwipe.current = undefined; }}
-          className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 md:p-6">
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain py-4 pr-3 md:py-6">
           <p className="font-mono text-xs text-[#465043]">{event ? `${event.localTime} · ${event.place}` : awakeningLabel}</p>
           {event && <h3 className="text-2xl font-bold leading-tight">{eventTitle(event, language)}</h3>}
           {!event && record.greeting && <p className="font-semibold" dir="auto">{record.greeting}</p>}
@@ -168,7 +166,7 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
           </button> : !journey && record.userName ? <p role="status" className="text-xs">{zh ? "正在載入當天路線…" : "Loading the day’s route…"}</p> : null}
         </article>
         {events.length > 0 && <button type="button" aria-pressed={overview} onClick={() => setOverview(value => !value)}
-          className="min-h-11 shrink-0 border-t border-black/20 px-4 text-left text-sm font-semibold">
+          className="min-h-11 shrink-0 border-t border-black/15 text-left font-mono text-xs font-semibold transition-colors hover:text-[#365821]">
           {overview ? (zh ? "回到這一段路線" : "Back to this leg") : (zh ? "看整天的路線" : "View the full day’s route")}
         </button>}
       </section>

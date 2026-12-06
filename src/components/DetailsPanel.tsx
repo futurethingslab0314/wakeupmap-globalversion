@@ -2,7 +2,7 @@ import React from "react";
 import { NotionRecord } from "../types";
 import { getRecordCity, getRecordCountry, getRecordRecipe, getRecordStory, uiText, UiLanguage } from "../i18n";
 import { motion, AnimatePresence } from "motion/react";
-import { X, Coffee, Globe2, Layers, RefreshCw, ChevronRight } from "lucide-react";
+import { X, Coffee, Globe2, Layers, RefreshCw, ArrowRight } from "lucide-react";
 import { getJournalDateLabel } from "../journalTable";
 import { getBreakfastImageFrameClassName } from "../detailsPanelStyles";
 import { isRecordPreparing } from "../recordSync";
@@ -121,12 +121,18 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 )}
               </div>
             </div>
-            <button
-              onClick={onClose}
-              className="p-2 hover:bg-black/5 rounded-full transition-colors group"
-            >
-              <X className="w-6 h-6 text-gray-400 group-hover:text-black" />
-            </button>
+            {canOpenRecap ? (
+              <button type="button" onClick={() => changeView(2)} aria-keyshortcuts="ArrowRight"
+                className="group flex min-h-12 min-w-12 shrink-0 flex-col items-center justify-center gap-1 p-2 text-gray-600 transition-colors hover:text-black focus-visible:outline-2">
+                <ArrowRight aria-hidden="true" className="size-6 transition-transform motion-safe:group-hover:translate-x-1" />
+                <span className="font-mono text-[10px] font-bold tracking-wide">Recap</span>
+              </button>
+            ) : (
+              <button type="button" onClick={onClose} aria-label={language === "zh" ? "關閉地點資料" : "Close location data"}
+                className="group rounded-full p-2 transition-colors hover:bg-black/5">
+                <X aria-hidden="true" className="size-6 text-gray-400 group-hover:text-black" />
+              </button>
+            )}
           </div>
 
           {canOpenRecap && <nav className="mb-5 border-b border-black/10" aria-label={text.locationData}>
@@ -134,10 +140,6 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
               {[text.awakeningLog, text.locationData].map((label,index)=>
                 <button key={label} type="button" onClick={()=>changeView(index)} aria-pressed={view===index}
                   className={`min-h-11 text-left ${view===index?"border-b-2 border-accent-neon font-bold":"text-gray-500"}`}>{label}</button>)}
-              <button type="button" onClick={()=>changeView(2)} aria-keyshortcuts="ArrowRight"
-                className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1 font-bold text-black">
-                Recap <ChevronRight aria-hidden="true" className="size-4" />
-              </button>
             </div>
             <p className="pb-2 text-right font-mono text-[10px] text-gray-500">
               {language === "zh" ? "按 → 或向右滑" : "Press → or swipe right"}
