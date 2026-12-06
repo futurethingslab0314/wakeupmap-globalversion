@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from "react";
-import {ChevronLeft, ChevronRight, X} from "lucide-react";
+import {ChevronLeft, ChevronRight} from "lucide-react";
+import {motion, useReducedMotion} from "motion/react";
 import {ComposableMap, Geographies, Geography, Marker, Sphere} from "react-simple-maps";
 import {getRecordCity, getRecordCountry, getRecordStory, type UiLanguage} from "../i18n";
 import {getJournalDateLabel} from "../journalTable";
@@ -8,27 +9,30 @@ import {readJourneyRecap} from "../services/journey";
 import type {NotionRecord} from "../types";
 import {EventImage, eventTitle} from "./JourneyDetails";
 
-export default function JourneyRecap({record, language, onClose}: {
+export default function JourneyRecap({record, language, initialEventId, onClose}: {
   key?: string;
   record: NotionRecord;
   language: UiLanguage;
+  initialEventId?: string;
   onClose: () => void;
 }) {
   const zh = language === "zh";
+  const reducedMotion = useReducedMotion();
+  const backSwipe = useRef<{x:number;y:number}>();
   const dialog = useRef<HTMLDialogElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const detail = useRef<HTMLElement>(null);
   const [journey, setJourney] = useState<Journey>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedId, setSelectedId] = useState<string>(initialEventId);
   const [overview, setOverview] = useState(false);
   const events = journey?.events ?? [];
   const event = events.find(item => item.id === selectedId);
   const step = event ? events.indexOf(event) + 1 : 0;
   const city = getRecordCity(record, language);
   const country = getRecordCountry(record, language);
-  const title = event ? eventTitle(event, language) : zh ? "第一次甦醒" : "First awakening";
+  const awakeningLabel = `08:00 · ${city} · ${country}`;
   const story = event ? (zh ? event.story : event.storyEn || event.story) : getRecordStory(record, language);
   const hasLocation = Number.isFinite(record.latitude) && Number.isFinite(record.longitude);
 
@@ -83,20 +87,24 @@ export default function JourneyRecap({record, language, onClose}: {
   }
 
   return (
-    <dialog ref={dialog} aria-label={zh ? "旅程回顧" : "Journey recap"}
+    <motion.dialog ref={dialog}
+      initial={reducedMotion ? false : {x: "100%"}}
+      animate={{x: 0}}
+      exit={reducedMotion ? {opacity: 0} : {x: "100%"}}
+      transition={{duration: reducedMotion ? 0 : 0.28, ease: "easeInOut"}} aria-label={zh ? "旅程回顧" : "Journey recap"}
       onCancel={event => { event.preventDefault(); onClose(); }}
       className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#dfe4db] p-0 text-[#171a16]">
       {hasLocation && <iframe ref={iframe} src="/journey-map.html" onLoad={notify}
         title={zh ? "一整天的城市路線" : "The day’s city route"} className="absolute inset-0 h-full w-full border-0" />}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 p-3 md:p-5">
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-3 p-3 md:p-5">
+        <button type="button" onClick={onClose} aria-label={zh ? "返回地點資料" : "Back to location data"}
+          className="pointer-events-auto grid size-11 place-items-center border border-black bg-[#f7f5ea]">
+          <ChevronLeft aria-hidden="true" className="size-5" />
+        </button>
         <div className="border border-black bg-[#f7f5ea] px-3 py-2 shadow-[3px_3px_0_#151515]">
           <h2 className="text-xl font-bold leading-none">Recap</h2>
           <p className="mt-1 font-mono text-xs">{getJournalDateLabel(record)} · {city}</p>
         </div>
-        <button type="button" onClick={onClose} aria-label={zh ? "關閉回顧" : "Close recap"}
-          className="pointer-events-auto grid size-11 place-items-center border border-black bg-[#f7f5ea]">
-          <X aria-hidden="true" className="size-5" />
-        </button>
       </header>
 
       {hasLocation && <button type="button" onClick={() => go(0)}
@@ -122,15 +130,28 @@ export default function JourneyRecap({record, language, onClose}: {
             aria-label={zh ? "上一段" : "Previous chapter"} className="grid size-11 place-items-center disabled:opacity-25"><ChevronLeft aria-hidden="true" /></button>
           <select aria-label={zh ? "選擇旅程段落" : "Select a chapter"} value={step} onChange={e => go(Number(e.target.value))}
             className="min-h-11 min-w-0 flex-1 truncate bg-transparent text-sm font-semibold">
-            <option value={0}>{zh ? "第一次甦醒" : "First awakening"}</option>
+            <option value={0}>{awakeningLabel}</option>
             {events.map((item, index) => <option key={item.id} value={index + 1}>{item.localTime} · {eventTitle(item, language)}</option>)}
           </select>
           <button type="button" onClick={() => go(step + 1)} disabled={step >= events.length}
             aria-label={zh ? "下一段" : "Next chapter"} className="grid size-11 place-items-center disabled:opacity-25"><ChevronRight aria-hidden="true" /></button>
         </div>
-        <article ref={detail} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 md:p-6">
-          <p className="font-mono text-xs text-[#465043]">{event ? `${event.localTime} · ${event.place}` : `${city} · ${country}`}</p>
-          <h3 className="text-2xl font-bold leading-tight">{title}</h3>
+        <article ref={detail}
+          onTouchStart={event => {
+            const touch = event.touches[0];
+            backSwipe.current = touch ? {x: touch.clientX, y: touch.clientY} : undefined;
+          }}
+          onTouchEnd={event => {
+            const start = backSwipe.current;
+            const touch = event.changedTouches[0];
+            backSwipe.current = undefined;
+            if (start && touch && touch.clientX - start.x > 70 &&
+                touch.clientX - start.x > Math.abs(touch.clientY - start.y) * 1.7) onClose();
+          }}
+          onTouchCancel={() => { backSwipe.current = undefined; }}
+          className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 md:p-6">
+          <p className="font-mono text-xs text-[#465043]">{event ? `${event.localTime} · ${event.place}` : awakeningLabel}</p>
+          {event && <h3 className="text-2xl font-bold leading-tight">{eventTitle(event, language)}</h3>}
           {!event && record.greeting && <p className="font-semibold" dir="auto">{record.greeting}</p>}
           <p className="whitespace-pre-line text-sm leading-relaxed">{story || (zh ? "這一段還沒有故事。" : "There’s no story for this chapter yet.")}</p>
           {event && record.userName ? <EventImage key={event.id} event={event} recordId={record.id} userName={record.userName} language={language} /> :
@@ -144,6 +165,6 @@ export default function JourneyRecap({record, language, onClose}: {
           {overview ? (zh ? "回到這一段路線" : "Back to this leg") : (zh ? "看整天的路線" : "View the full day’s route")}
         </button>}
       </section>
-    </dialog>
+    </motion.dialog>
   );
 }

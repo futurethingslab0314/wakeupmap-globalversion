@@ -1,5 +1,3 @@
-import JourneyDetails from "./JourneyDetails";
-import type { Journey } from "../journey";
 import React from "react";
 import { NotionRecord } from "../types";
 import { getRecordCity, getRecordCountry, getRecordRecipe, getRecordStory, uiText, UiLanguage } from "../i18n";
@@ -14,11 +12,8 @@ import WakeAcknowledgementDetails from "./WakeAcknowledgementDetails";
 
 interface DetailsPanelProps {
   record: NotionRecord | null;
-  journey?: Journey | null;
-  journeyOpen?: boolean;
-  journeyEntryId?: string;
-  journeyUser?: string;
-  onJourneyChange?: (value:boolean) => void;
+  startOnAwakening?: boolean;
+  onOpenRecap?: (record: NotionRecord) => void;
   country: string | null;
   group: NotionRecord[] | null;
   records: NotionRecord[];
@@ -32,7 +27,7 @@ interface DetailsPanelProps {
 }
 
 const DetailsPanel: React.FC<DetailsPanelProps> = ({
-  record, journey, journeyOpen, journeyEntryId, journeyUser, onJourneyChange,
+  record, startOnAwakening = false, onOpenRecap,
   country,
   group,
   records,
@@ -42,14 +37,18 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
   onRefreshBreakfast,
   awakeningContentError = false, onRetryAwakeningContent, onSelectRecord,
 }) => {
-  const [locationOpen,setLocationOpen] = React.useState(false);
+  const [locationOpen,setLocationOpen] = React.useState(!startOnAwakening);
   const swipe = React.useRef<{x:number;y:number}>();
-  React.useEffect(() => setLocationOpen(false), [record?.id]);
-  const view = journeyOpen ? 2 : locationOpen ? 1 : 0;
+  React.useEffect(() => setLocationOpen(!startOnAwakening), [record?.id, startOnAwakening]);
+  const canOpenRecap = Boolean(record && record.mapPointKind !== "reservation" && !group && onOpenRecap);
+  const view = locationOpen ? 1 : 0;
   const changeView = (next: number) => {
-    if (next < 0 || next > 2 || (next === 2 && !journey)) return;
-    setLocationOpen(next === 1);
-    onJourneyChange?.(next === 2);
+    if (next === 2 && canOpenRecap && record) {
+      setLocationOpen(true);
+      onOpenRecap?.(record);
+    } else if (next === 0 || next === 1) {
+      setLocationOpen(next === 1);
+    }
   };
   const text = uiText[language];
   const isBreakfastPreparing = isRecordPreparing(record, language);
@@ -129,8 +128,8 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
             </button>
           </div>
 
-          {journey && record && !group && <nav className="mb-5 flex gap-4 border-b border-black/10 text-xs" aria-label={text.locationData}>
-            {[text.awakeningLog, text.locationData, text.travelJournal].map((label,index)=>
+          {canOpenRecap && <nav className="mb-5 flex gap-4 border-b border-black/10 text-xs" aria-label={text.locationData}>
+            {[text.awakeningLog, text.locationData, "Recap"].map((label,index)=>
               <button key={label} type="button" onClick={()=>changeView(index)} aria-pressed={view===index}
                 className={`pb-2 ${view===index?"border-b-2 border-accent-neon font-bold":"text-gray-500"}`}>{label}</button>)}
           </nav>}
@@ -139,12 +138,10 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
             <div className="absolute inset-0 overflow-y-auto custom-scrollbar space-y-12 pr-6 pb-12"
               onTouchStart={event=>{const touch=event.touches[0]; swipe.current={x:touch.clientX,y:touch.clientY};}}
               onTouchEnd={event=>{const start=swipe.current; const touch=event.changedTouches[0]; swipe.current=undefined;
-                if(!journey || !start || !touch)return;
+                if(!canOpenRecap || !start || !touch)return;
                 const x=touch.clientX-start.x, y=touch.clientY-start.y;
                 if(Math.abs(x)>65 && Math.abs(x)>Math.abs(y)*1.7) changeView(view+(x<0?1:-1));}}>
-              {journey && view === 2 ?
-                <JourneyDetails entryId={journeyEntryId} journey={journey} userName={journeyUser || ""} language={language} />
-              : journey && record && view === 1 ? <section className="space-y-4">
+              {canOpenRecap && record && view === 1 ? <section className="space-y-4">
                 <h3 className="text-xl font-semibold">{getRecordCity(record,language)} · {getRecordCountry(record,language)}</h3>
                 <p className="font-mono text-xs">{record.latitude.toFixed(4)}, {record.longitude.toFixed(4)}</p>
                 {record.wakeEventId && <WakeAcknowledgementDetails record={record} language={language} />}
@@ -204,7 +201,7 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
                     <div className="flex items-center gap-3">
                       <div className="w-2 h-2 bg-accent-neon rounded-full shadow-[0_0_10px_rgba(0,255,0,0.6)]" />
                       <h3 className="font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-gray-400">
-                        {text.awakeningLog}
+                        08:00 · {getRecordCity(record, language)} · {getRecordCountry(record, language)}
                       </h3>
                     </div>
                     <div className="font-serif text-2xl text-gray-700 leading-relaxed italic">
