@@ -1,3 +1,4 @@
+import {awakeningObserverChance, observerStoryDirection} from "../src/server/services/journeyObserver.js";
 import { createWakeRoundStore } from "../src/server/services/wakeRoundStore.js";
 import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -766,7 +767,7 @@ async function generateGreeting(city: WorldCity): Promise<string> {
   );
 }
 
-async function generateStory(city: WorldCity, greeting: string, userName: string) {
+async function generateStory(city: WorldCity, greeting: string, userName: string, observer = observerStoryDirection("awakening", false)) {
   return parseModelJson<{ story: string; storyZh: string; tone: string; motifs: string[] }>(
     await callOpenAIText(
       [
@@ -777,7 +778,9 @@ async function generateStory(city: WorldCity, greeting: string, userName: string
         `The English story must begin exactly with: "I woke up in ${city.city}, ${city.country} today."`,
         `The Traditional Chinese story must begin exactly with: "我今天在${city.countryZh}的${city.cityZh}醒來。"`,
         "Keep both versions in the same traveler’s first-person point of view throughout (I / 我), with matching scene and details. Avoid addressing the reader or implying the narrator’s gender, age, race, or ethnicity.",
-        "Include local cultural habits, geography, and one lesser-known historical detail.",
+        "After the opening, use one or two short sentences to show how I understand the city's distinctive, verifiable place in its country. Choose a specific feature of its geography, history, industry, or neighborhoods. Weave it into what I see, hear, or already know. If there is uncertainty, use a simpler verifiable fact rather than inventing a date, ranking, place, or local quote.",
+        "Then follow me taking part in one plausible local morning activity through concrete actions and sensory detail. Write from I/我 throughout, including when I describe the city. Do not generalize about everyone in the city or address the participant.",
+        observer,
         "Keep the English story under 150 words.",
         "Keep the Traditional Chinese story under 150 Chinese characters.",
         "Avoid stereotypes and invented facts.",
@@ -1255,7 +1258,9 @@ async function completeAwakeningContent(pageId: string, apiKey: string, database
   try {
     const greeting = await generateGreeting(city);
     if (!greeting.trim()) throw new Error("Local greeting generation returned no content");
-    const [story, breakfast] = await Promise.all([generateStory(city,greeting,userName),generateBreakfastConcept(city)]);
+    const observer = observerStoryDirection("awakening", awakeningObserverChance(pageId),
+      new Date(pressedAt), read(["wakeuphere_client_timezone"]));
+    const [story, breakfast] = await Promise.all([generateStory(city,greeting,userName,observer),generateBreakfastConcept(city)]);
     const imageJob = { pageId, awakeningRecord:true, city:storedCity, cityZh:city.cityZh, country:storedCountry, countryZh:city.countryZh,
       recordedAtIso: new Date(pressedAt).toISOString(), breakfastName:breakfast.name, breakfastNameZh:breakfast.nameZh,
       breakfastDescription:breakfast.description, breakfastDescriptionZh:breakfast.descriptionZh,
