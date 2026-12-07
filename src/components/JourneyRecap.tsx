@@ -122,7 +122,7 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
       {hasLocation && <iframe ref={iframe} src="/journey-map.html" onLoad={notify}
         title={zh ? "一整天的城市路線" : "The day’s city route"} className={`absolute inset-0 h-full w-full border-0 ${embedded ? "touch-pan-y" : ""}`} />}
       <div aria-hidden="true" className="recap-map-gradient pointer-events-none absolute inset-0" />
-      <button type="button" onClick={onClose} aria-label={zh ? "關閉回顧，返回地點資料" : "Close recap and return to location data"}
+      <button type="button" onClick={onClose} aria-label={zh ? "關閉回顧，返回甦醒文" : "Close recap and return to the wake story"}
         className="group absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 grid size-11 place-items-center rounded-full bg-white/65 transition-colors hover:bg-white focus-visible:outline-2 lg:right-5 lg:top-5">
         <X aria-hidden="true" className="size-6 text-gray-600 group-hover:text-black" />
       </button>
@@ -192,10 +192,10 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
           className="fixed inset-x-0 bottom-0 z-[100] border-t border-black bg-white safe-bottom-pad">
           <div className="flex h-16">
             <button type="button" onClick={() => moveChapter(-1)}
-              aria-label={step === 0 ? (zh ? "返回地點資料" : "Back to location data") : (zh ? "上一段" : "Previous chapter")}
+              aria-label={step === 0 ? (zh ? "返回甦醒文" : "Back to wake story") : (zh ? "上一段" : "Previous chapter")}
               className="flex flex-1 items-center justify-center gap-1 border-r border-black">
               <ChevronLeft aria-hidden="true" className="size-6" />
-              <span className="font-mono text-xs">{step === 0 ? (zh ? "地點資料" : "Location Data") : (zh ? "上一段" : "Previous")}</span>
+              <span className="font-mono text-xs">{step === 0 ? (zh ? "返回" : "Back") : (zh ? "上一段" : "Previous")}</span>
             </button>
             <button type="button" onClick={() => moveChapter(1)} disabled={step >= events.length}
               aria-label={zh ? "下一段" : "Next chapter"}

@@ -57,7 +57,6 @@ export default function App() {
   const [layerFilter, setLayerFilter] = useState<MapLayerFilter>("all");
   const [records, setRecords] = useState<NotionRecord[]>([]);
   const [selectedRecord, setSelectedRecord] = useState<NotionRecord | null>(null);
-  const [awakeningDetailsId, setAwakeningDetailsId] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [journey, setJourney] = useState<Journey | null>(null);
   const [recapRecord, setRecapRecord] = useState<NotionRecord | null>(null);
@@ -449,7 +448,6 @@ export default function App() {
         setSelectedCountry(null);
         setSelectedGroup(null);
         setShowDatabase(false);
-        setAwakeningDetailsId(known.record.id);
         setSelectedRecord(known.record);
         return;
       }
@@ -481,7 +479,6 @@ export default function App() {
       if (!sharedResponse.ok || !shared.ok) throw Error(shared.error || text.connectionError);
       const { record, wakeRecordId } = shared;
       if (!record || !wakeRecordId) throw Error("Awakening is still synchronizing. Please try again.");
-      setAwakeningDetailsId(record.id);
       setSelectedRecord(record);
       setJourney({record, events: [], presses: []});
       setRecords(current => [record, ...current.filter(item => item.id !== record.id)]);
@@ -661,7 +658,6 @@ export default function App() {
     const record = getLocationDetailsRecord(selection, records);
     if (!record) return;
     soundService.playClick();
-    setAwakeningDetailsId(undefined);
     setSelectedRecord(record);
     setSelectedCountry(null);
     setSelectedGroup(null);
@@ -670,7 +666,6 @@ export default function App() {
 
   const openRecap = useCallback((record: NotionRecord) => {
     soundService.playClick();
-    setAwakeningDetailsId(undefined);
     setJourneyEntryId(undefined);
     setRecapRecord(record);
   }, []);
@@ -1392,7 +1387,6 @@ export default function App() {
         userName={postcard.userName} language={language} mobile={isMobileViewport} open={postcardOpen} onDismiss={() => setPostcardOpen(false)}
         onAccept={() => {
           setJourney(current => current?.record?.id === postcard.record.id ? current : postcard.journey);
-          setAwakeningDetailsId(undefined);
           setSelectedRecord(postcard.record);
           setSelectedCountry(null);
           setSelectedGroup(null);
@@ -1405,7 +1399,6 @@ export default function App() {
       {/* Details Panel */}
       <DetailsPanel
         record={selectedRecord}
-        startOnAwakening={!!selectedRecord && selectedRecord.id === awakeningDetailsId}
         onOpenRecap={openRecap}
         mobileRecap={!!mobileRecapRecord}
         country={selectedCountry}
@@ -1418,7 +1411,6 @@ export default function App() {
         hasBreakfastRefreshReady={hasReadyBreakfastRefresh}
         onRefreshBreakfast={hasReadyBreakfastRefresh ? refreshReadyBreakfast : undefined}
         onClose={() => {
-          setAwakeningDetailsId(undefined);
           setJourneyEntryId(undefined);
           soundService.playClick();
           setSelectedRecord(null);

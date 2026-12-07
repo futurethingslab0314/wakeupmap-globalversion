@@ -13,7 +13,6 @@ import WakeAcknowledgementDetails from "./WakeAcknowledgementDetails";
 
 interface DetailsPanelProps {
   record: NotionRecord | null;
-  startOnAwakening?: boolean;
   mobileRecap?: boolean;
   onOpenRecap?: (record: NotionRecord) => void;
   country: string | null;
@@ -29,7 +28,7 @@ interface DetailsPanelProps {
 }
 
 const DetailsPanel: React.FC<DetailsPanelProps> = ({
-  record, startOnAwakening = false, mobileRecap = false, onOpenRecap,
+  record, mobileRecap = false, onOpenRecap,
   country,
   group,
   records,
@@ -39,18 +38,11 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
   onRefreshBreakfast,
   awakeningContentError = false, onRetryAwakeningContent, onSelectRecord,
 }) => {
-  const [locationOpen,setLocationOpen] = React.useState(!startOnAwakening);
   const swipe = React.useRef<{x:number;y:number}>();
-  React.useEffect(() => setLocationOpen(!startOnAwakening), [record?.id, startOnAwakening]);
-  const canOpenRecap = Boolean(record && record.mapPointKind !== "reservation" && !group && onOpenRecap);
-  const view = locationOpen ? 1 : 0;
-  const changeView = (next: number) => {
-    if (next === 2 && canOpenRecap && record) {
-      setLocationOpen(true);
-      onOpenRecap?.(record);
-    } else if (next === 0 || next === 1) {
-      setLocationOpen(next === 1);
-    }
+  const recapRecord = record && record.mapPointKind !== "reservation" && !group ? record : null;
+  const canOpenRecap = Boolean(recapRecord && onOpenRecap);
+  const openRecap = () => {
+    if (recapRecord) onOpenRecap?.(recapRecord);
   };
   const text = uiText[language];
   const isBreakfastPreparing = isRecordPreparing(record, language);
@@ -87,7 +79,7 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   {group
                       ? `${text.synchronizationPoint} // ${group.length}`
                       : record
-                        ? `${text.locationData} // ${record.id.slice(0, 8)}`
+                        ? `${getJournalDateLabel(record)}`
                       : `${text.countryData} // ${country}`}
                 </span>
               </div>
@@ -123,7 +115,7 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
               </div>
             </div>
             {canOpenRecap && !mobileRecap ? (
-              <button type="button" onClick={() => changeView(2)} aria-keyshortcuts="ArrowRight"
+              <button type="button" onClick={openRecap} aria-keyshortcuts="ArrowRight"
                 className="group flex min-h-12 min-w-12 shrink-0 flex-col items-center justify-center gap-1 p-2 text-gray-600 transition-colors hover:text-black focus-visible:outline-2">
                 <ArrowRight aria-hidden="true" className="size-6 transition-transform motion-safe:group-hover:translate-x-1" />
                 <span className="font-mono text-[10px] font-bold tracking-wide">Recap</span>
@@ -136,18 +128,11 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
             ) : null}
           </div>
 
-          {canOpenRecap && <nav className="mb-5 border-b border-black/10" aria-label={text.locationData}>
-            <div className="flex items-center gap-3 text-xs sm:gap-4">
-              {[text.awakeningLog, text.locationData].map((label,index)=>
-                <button key={label} type="button" onClick={()=>changeView(index)} aria-pressed={view===index}
-                  className={`min-h-11 text-left ${view===index?"border-b-2 border-accent-neon font-bold":"text-gray-500"}`}>{label}</button>)}
-            </div>
-            <p className="pb-2 text-right font-mono text-[10px] text-gray-500">
-              {mobileRecap
-                ? (language === "zh" ? "向左拖曳，或按下方 → 開啟 Recap" : "Drag left or press → below to open Recap")
-                : (language === "zh" ? "按 → 開啟 Recap" : "Press → to open Recap")}
-            </p>
-          </nav>}
+          {canOpenRecap && <p className="mb-4 text-right font-mono text-[10px] text-gray-500">
+            {mobileRecap
+              ? (language === "zh" ? "向左拖曳，或按下方 → 開啟 Recap" : "Drag left or press → below to open Recap")
+              : (language === "zh" ? "按 → 開啟 Recap" : "Press → to open Recap")}
+          </p>}
           {/* Content */}
           <div className="flex-1 relative overflow-hidden group/scroll">
             <div className="absolute inset-0 overflow-y-auto custom-scrollbar space-y-12 pr-6 pb-12"
@@ -155,12 +140,8 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
               onTouchEnd={event=>{const start=swipe.current; const touch=event.changedTouches[0]; swipe.current=undefined;
                 if(mobileRecap || !canOpenRecap || !start || !touch)return;
                 const x=touch.clientX-start.x, y=touch.clientY-start.y;
-                if(x>65 && x>Math.abs(y)*1.7) changeView(2);}}>
-              {canOpenRecap && record && view === 1 ? <section className="space-y-4">
-                <h3 className="text-xl font-semibold">{getRecordCity(record,language)} · {getRecordCountry(record,language)}</h3>
-                <p className="font-mono text-xs">{getJournalDateLabel(record)} · {record.latitude.toFixed(4)}, {record.longitude.toFixed(4)}</p>
-              </section> :
-              group ? (
+                if(x>65 && x>Math.abs(y)*1.7) openRecap();}}>
+              {group ? (
                 /* Personnel List View */
                 <section className="space-y-6">
                   <div className="flex items-center gap-3">
