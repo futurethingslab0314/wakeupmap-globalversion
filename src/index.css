@@ -169,7 +169,11 @@ body {
   will-change: transform;
 }
 
+.mobile-recap-page {
+  background: linear-gradient(90deg, var(--recap-seam), #e6efda 12%);
+}
+
 .mobile-recap-page .recap-map-gradient {
   background: linear-gradient(90deg, var(--recap-seam), transparent 12%),
-    linear-gradient(0deg, #e6efda 0%, #edf5e4 52%, rgba(237, 245, 228, 0.88) 57%, transparent 73%);
+    linear-gradient(0deg, #e6efda 0%, rgba(230, 239, 218, 0.55) 12%, transparent 32%);
 }

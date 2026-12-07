@@ -27,6 +27,7 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
   const dialog = useRef<HTMLDialogElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const detail = useRef<HTMLElement>(null);
+  const mobilePage = useRef<HTMLElement>(null);
   const [journey, setJourney] = useState<Journey>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -64,6 +65,7 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
       type: "journey-map",
       mode: overview ? "recap-overview" : "recap",
       anchor: [record.latitude, record.longitude],
+      embedded,
       anchorLabel: zh ? "甦醒位置" : "Awakening location",
       events: events.map(item => ({...item, title: eventTitle(item, language)})),
       eventId: event?.id,
@@ -73,8 +75,8 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
 
   useEffect(notify, [record.latitude, record.longitude, journey, selectedId, overview, language]);
   useEffect(() => {
-    detail.current?.scrollTo(0, 0);
-  }, [event?.id]);
+    (embedded ? mobilePage.current : detail.current)?.scrollTo(0, 0);
+  }, [embedded, event?.id]);
   function go(index: number) {
     setSelectedId(events[index - 1]?.id ?? null);
     setOverview(false);
@@ -116,9 +118,9 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
   });
 
   const label = zh ? "旅程回顧" : "Journey recap";
-  const content = <>
+  const mapContent = <>
       {hasLocation && <iframe ref={iframe} src="/journey-map.html" onLoad={notify}
-        title={zh ? "一整天的城市路線" : "The day’s city route"} className="absolute inset-0 h-full w-full border-0" />}
+        title={zh ? "一整天的城市路線" : "The day’s city route"} className={`absolute inset-0 h-full w-full border-0 ${embedded ? "touch-pan-y" : ""}`} />}
       <div aria-hidden="true" className="recap-map-gradient pointer-events-none absolute inset-0" />
       <button type="button" onClick={onClose} aria-label={zh ? "關閉回顧，返回地點資料" : "Close recap and return to location data"}
         className="group absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 grid size-11 place-items-center rounded-full bg-white/65 transition-colors hover:bg-white focus-visible:outline-2 lg:right-5 lg:top-5">
@@ -127,7 +129,7 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
 
       {hasLocation && <button type="button" onClick={() => go(0)}
         aria-label={zh ? "回到甦醒位置" : "Return to the awakening location"}
-        className={`absolute ${embedded ? "bottom-[calc(44%+var(--mobile-footer-height)+var(--safe-bottom)+0.5rem)]" : "bottom-[46%]"} left-3 z-10 w-20 rounded-full p-1 transition-colors hover:bg-white/30 focus-visible:outline-2 lg:bottom-5 lg:left-8 lg:w-28`}>
+        className={`absolute ${embedded ? "bottom-4" : "bottom-[46%]"} left-3 z-10 w-20 rounded-full p-1 transition-colors hover:bg-white/30 focus-visible:outline-2 lg:bottom-5 lg:left-8 lg:w-28`}>
         <ComposableMap width={140} height={130} projection="geoOrthographic"
           projectionConfig={{rotate: [-record.longitude, -record.latitude, 0], scale: 59}} className="block w-full">
           <Sphere stroke="#242922" strokeWidth={1} fill="#e6efda" />
@@ -141,8 +143,12 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
         <span className="block truncate text-center font-mono text-[10px]">{city}</span>
       </button>}
 
+  </>;
+  const chapters = (
       <section aria-label={zh ? "旅程段落" : "Journey chapters"}
-        className={`absolute inset-x-0 ${embedded ? "bottom-[calc(var(--mobile-footer-height)+var(--safe-bottom))]" : "bottom-0"} z-10 flex h-[44%] min-h-0 flex-col px-5 lg:left-0 lg:right-auto lg:top-10 lg:bottom-36 lg:h-auto lg:w-[min(40vw,480px)] lg:px-8 xl:px-12`}>
+        className={embedded
+          ? "relative px-5 pt-2 pb-[calc(var(--mobile-footer-height)+var(--safe-bottom)+1rem)]"
+          : "absolute inset-x-0 bottom-0 z-10 flex h-[44%] min-h-0 flex-col px-5 lg:left-0 lg:right-auto lg:top-10 lg:bottom-36 lg:h-auto lg:w-[min(40vw,480px)] lg:px-8 xl:px-12"}>
         <p className="my-2 shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-gray-600 lg:mb-5">
           {getJournalDateLabel(record)} · {city}
         </p>
@@ -157,7 +163,7 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
           {!embedded && <button type="button" onClick={() => go(step + 1)} disabled={step >= events.length}
             aria-label={zh ? "下一段" : "Next chapter"} className="grid size-11 place-items-center disabled:opacity-25"><ChevronRight aria-hidden="true" /></button>}
         </div>
-        <article ref={detail} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-y-contain py-4 pr-3 lg:py-6">
+        <article ref={detail} className={`space-y-3 py-4 ${embedded ? "" : "min-h-0 flex-1 overflow-y-auto overscroll-y-contain pr-3 lg:py-6"}`}>
           <p className="font-mono text-xs text-[#465043]">{event ? `${event.localTime} · ${event.place}` : awakeningLabel}</p>
           {event && <h3 className="text-2xl font-bold leading-tight">{eventTitle(event, language)}</h3>}
           {!event && record.greeting && <p className="font-semibold" dir="auto">{record.greeting}</p>}
@@ -173,13 +179,14 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
           {overview ? (zh ? "回到這一段路線" : "Back to this leg") : (zh ? "看整天的路線" : "View the full day’s route")}
         </button>}
       </section>
-  </>;
+  );
 
   if (embedded) return (
-    <section aria-label={label} aria-hidden={!active || undefined}
+    <section ref={mobilePage} aria-label={label} aria-hidden={!active || undefined}
       {...(!active ? {inert: ""} : {})}
-      className="mobile-recap-page relative overflow-hidden bg-[#e6efda] text-gray-900">
-      {content}
+      className="mobile-recap-page overflow-x-hidden overflow-y-auto overscroll-y-contain text-gray-900">
+      <div className="relative h-[56svh] min-h-72">{mapContent}</div>
+      {chapters}
       {active && createPortal(
         <nav aria-label={zh ? "回顧導覽" : "Recap navigation"}
           className="fixed inset-x-0 bottom-0 z-[100] border-t border-black bg-white safe-bottom-pad">
@@ -212,7 +219,8 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
       onCancel={event => { event.preventDefault(); onClose(); }}
       onKeyDown={handleArrow}
       className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#e6efda] p-0 text-gray-900 backdrop:bg-transparent">
-      {content}
+      {mapContent}
+      {chapters}
     </motion.dialog>
   );
 }
