@@ -767,7 +767,13 @@ async function generateGreeting(city: WorldCity): Promise<string> {
   );
 }
 
-async function generateStory(city: WorldCity, greeting: string, userName: string, observer = observerStoryDirection("awakening", false)) {
+async function generateStory(
+  city: WorldCity,
+  greeting: string,
+  userName: string,
+  breakfast: Awaited<ReturnType<typeof generateBreakfastConcept>>,
+  observer = observerStoryDirection("awakening", false),
+) {
   return parseModelJson<{ story: string; storyZh: string; tone: string; motifs: string[] }>(
     await callOpenAIText(
       [
@@ -775,14 +781,16 @@ async function generateStory(city: WorldCity, greeting: string, userName: string
         `Selected city: ${city.city}, ${city.country}`,
         `Greeting to weave in: ${greeting}`,
         `User name: ${userName}`,
-        `The English story must begin exactly with: "I woke up in ${city.city}, ${city.country} today."`,
+        `The English story must begin exactly with: "Today I woke up in ${city.city}, ${city.country}."`,
         `The Traditional Chinese story must begin exactly with: "我今天在${city.countryZh}的${city.cityZh}醒來。"`,
-        "Keep both versions in the same traveler’s first-person point of view throughout (I / 我), with matching scene and details. Avoid addressing the reader or implying the narrator’s gender, age, race, or ethnicity.",
-        "After the opening, use one or two short sentences to show how I understand the city's distinctive, verifiable place in its country. Choose a specific feature of its geography, history, industry, or neighborhoods. Weave it into what I see, hear, or already know. If there is uncertainty, use a simpler verifiable fact rather than inventing a date, ranking, place, or local quote.",
-        "Then follow me taking part in one plausible local morning activity through concrete actions and sensory detail. Write from I/我 throughout, including when I describe the city. Do not generalize about everyone in the city or address the participant.",
+        "Both versions must stay in the fictional traveler's first person (I / 我), including observations about the city. Never address the participant as you.",
+        "After the opening, use one or two short sentences to show how I understand the city's distinctive, verifiable place in its country. Choose a specific role or feature such as its geography, history, industry, or neighborhoods. Weave it into what I see, hear, or already know. If the exact history is uncertain, use a simpler fact. Do not invent facts, dates, rankings, or a speaking local.",
+        `Breakfast shown in the photo: ${breakfast.name} / ${breakfast.nameZh}. ${breakfast.description} Serving setting: ${breakfast.sceneSetting}.`,
+        "Build the main scene around this exact breakfast. Give me something specific to do, such as choosing, carrying, sharing, or eating it, and include a small development with a sensory detail. Match the dish and serving setting above. Avoid invented venue names or claims about what everyone eats.",
+        "End with a first-person line that returns to a tangible detail from this breakfast, such as its bowl, steam, or texture.",
+        "The English and Traditional Chinese versions must tell the same event and refer to the same breakfast.",
         observer,
-        "Keep the English story under 150 words.",
-        "Keep the Traditional Chinese story under 150 Chinese characters.",
+        "Aim for 60 to 100 Traditional Chinese characters for the full story. Give the English version the same narrative beats at a natural length.",
         "Avoid stereotypes and invented facts.",
         "Also return a short tone label and 2 to 4 motifs that describe the morning.",
         "Return JSON with keys story, storyZh, tone, motifs.",
@@ -1256,11 +1264,11 @@ async function completeAwakeningContent(pageId: string, apiKey: string, database
   if (store && !await store.claim(claim)) return {ok: true, pending: true};
   let persistenceStarted = false;
   try {
-    const greeting = await generateGreeting(city);
+    const [greeting, breakfast] = await Promise.all([generateGreeting(city), generateBreakfastConcept(city)]);
     if (!greeting.trim()) throw new Error("Local greeting generation returned no content");
     const observer = observerStoryDirection("awakening", awakeningObserverChance(pageId),
       new Date(pressedAt), read(["wakeuphere_client_timezone"]));
-    const [story, breakfast] = await Promise.all([generateStory(city,greeting,userName,observer),generateBreakfastConcept(city)]);
+    const story = await generateStory(city, greeting, userName, breakfast, observer);
     const imageJob = { pageId, awakeningRecord:true, city:storedCity, cityZh:city.cityZh, country:storedCountry, countryZh:city.countryZh,
       recordedAtIso: new Date(pressedAt).toISOString(), breakfastName:breakfast.name, breakfastNameZh:breakfast.nameZh,
       breakfastDescription:breakfast.description, breakfastDescriptionZh:breakfast.descriptionZh,
@@ -1341,9 +1349,8 @@ export default async function handler(
       cityZh: existingLocationLabels?.cityZh ?? selectedCity.cityZh,
       countryZh: existingLocationLabels?.countryZh ?? selectedCity.countryZh,
     });
-    const greeting = await generateGreeting(city);
-    const story = await generateStory(city, greeting, context.userName);
-    const breakfastConcept = await generateBreakfastConcept(city);
+    const [greeting, breakfastConcept] = await Promise.all([generateGreeting(city), generateBreakfastConcept(city)]);
+    const story = await generateStory(city, greeting, context.userName, breakfastConcept);
     const createPageResponse = await fetch("https://api.notion.com/v1/pages", {
       method: "POST",
       headers: {
