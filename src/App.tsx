@@ -62,6 +62,7 @@ export default function App() {
   const [recapRecord, setRecapRecord] = useState<NotionRecord | null>(null);
   const reduceRecapMotion = useReducedMotion();
   const recapTrack = useRef<HTMLDivElement>(null);
+  const mobileWakePage = useRef<HTMLDivElement>(null);
   const [mobileOnRecap, setMobileOnRecap] = useState(false);
   const [postcardOpen, setPostcardOpen] = useState(false);
   const [journeyEntryId, setJourneyEntryId] = useState<string>();
@@ -684,6 +685,7 @@ export default function App() {
 
   useEffect(() => {
     if (!mobileRecapRecord) setMobileOnRecap(false);
+    else mobileWakePage.current?.scrollTo({top: 0, behavior: "instant"});
   }, [mobileRecapRecord?.id]);
 
   // Keyboard Navigation
@@ -903,7 +905,7 @@ export default function App() {
         const track = event.currentTarget;
         setMobileOnRecap(Boolean(mobileRecapRecord && track.scrollLeft >= track.clientWidth / 2));
       }} className={`absolute inset-0 ${mobileRecapRecord ? "mobile-recap-track" : ""}`}>
-      <motion.div data-location-page initial={false}
+      <motion.div ref={mobileWakePage} data-location-page initial={false}
         animate={{x: !isMobileViewport && recapRecord && !reduceRecapMotion ? "-100%" : "0%"}}
         transition={reduceRecapMotion ? {duration: 0} : recapScrollTransition}
         aria-hidden={mobileOnRecap || undefined}
@@ -935,10 +937,11 @@ export default function App() {
 
       {/* Background Map */}
       <motion.div 
-        className={isMobileMainView ? "absolute inset-x-0 mobile-main-map-frame" : "absolute inset-0"}
+        className={mobileRecapRecord ? "relative h-[54svh] min-h-64" :
+          isMobileMainView ? "absolute inset-x-0 mobile-main-map-frame" : "absolute inset-0"}
         animate={{ 
-          x: isMobileDetailView ? "-100%" : (hasDetailPanelOpen ? "-25%" : (showDatabase ? "100%" : "0%")),
-          opacity: (showDatabase || isMobileDetailView) ? 0 : 1
+          x: mobileRecapRecord ? "0%" : isMobileDetailView ? "-100%" : (hasDetailPanelOpen ? "-25%" : (showDatabase ? "100%" : "0%")),
+          opacity: (showDatabase || (isMobileDetailView && !mobileRecapRecord)) ? 0 : 1
         }}
         transition={{ type: "spring", damping: 30, stiffness: 150 }}
       >
@@ -951,6 +954,7 @@ export default function App() {
           rotation={rotation}
           onRotationChange={setRotation}
           mobileJourneyFlight={isMobileViewport}
+          allowPageScroll={!!mobileRecapRecord}
           journeyDestination={postcard ? {id: postcard.event.id, point: postcard.event.point,
             onOpen: () => setPostcardOpen(true)} : undefined}
           preserveJourneyView={!!recapRecord && !!journeyEntryId}

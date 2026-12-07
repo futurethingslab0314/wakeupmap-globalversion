@@ -46,6 +46,7 @@ interface MapProps {
   journeyDestination?: { id: string; point: [number, number]; onOpen: () => void };
   preserveJourneyView?: boolean;
   mobileJourneyFlight?: boolean;
+  allowPageScroll?: boolean;
   onSelectGroup?: (records: NotionRecord[]) => void;
 }
 
@@ -87,7 +88,7 @@ const Map: React.FC<MapProps> = ({
   isWakeupMode = false,
   todayRecords = [],
   onSelectGroup,
-  journeyDestination, preserveJourneyView, mobileJourneyFlight = false,
+  journeyDestination, preserveJourneyView, mobileJourneyFlight = false, allowPageScroll = false,
 }: MapProps) => {
   const records = useMemo(() => layerFilter === "reservations" ? [] : actualRecords, [actualRecords, layerFilter]);
   const latestRecordId = useMemo(() => getLatestRecord(actualRecords)?.id, [actualRecords]);
@@ -148,7 +149,7 @@ const Map: React.FC<MapProps> = ({
 
   useEffect(() => {
     const element = containerRef.current;
-    if (!element) return;
+    if (!element || allowPageScroll) return;
     let safariScale: number | undefined;
 
     function handleWheel(event: WheelEvent) {
@@ -183,7 +184,7 @@ const Map: React.FC<MapProps> = ({
       element.removeEventListener("wheel", handleWheel);
       for (const type of gestures) element.removeEventListener(type, trackpadGesture);
     };
-  }, [flightId]);
+  }, [flightId, allowPageScroll]);
 
   // Center on the selected record, or the most recent record by recordedAtDate.
   const focusedRecordId = React.useMemo(() => {
@@ -407,15 +408,15 @@ const Map: React.FC<MapProps> = ({
   return (
     <div 
       ref={containerRef}
-      className="w-full h-full cursor-grab active:cursor-grabbing overflow-hidden relative touch-none wakeup-globe"
-      onMouseDown={flightId ? undefined : handleMouseDown}
-      onMouseMove={flightId ? undefined : handleMouseMove}
+      className={`w-full h-full overflow-hidden relative wakeup-globe ${allowPageScroll ? "touch-auto" : "cursor-grab active:cursor-grabbing touch-none"}`}
+      onMouseDown={flightId || allowPageScroll ? undefined : handleMouseDown}
+      onMouseMove={flightId || allowPageScroll ? undefined : handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
-      onTouchStart={trackTouches}
-      onTouchMove={flightId ? undefined : handleTouchMove}
-      onTouchEnd={trackTouches}
-      onTouchCancel={trackTouches}
+      onTouchStart={allowPageScroll ? undefined : trackTouches}
+      onTouchMove={flightId || allowPageScroll ? undefined : handleTouchMove}
+      onTouchEnd={allowPageScroll ? undefined : trackTouches}
+      onTouchCancel={allowPageScroll ? undefined : trackTouches}
     >
       <ComposableMap
         projection="geoOrthographic"

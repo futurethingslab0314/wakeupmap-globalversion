@@ -167,6 +167,9 @@ body {
 
 .mobile-location-page {
   will-change: transform;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .mobile-recap-page {

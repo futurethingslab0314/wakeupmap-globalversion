@@ -63,15 +63,19 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
   return (
     <AnimatePresence>
       <motion.div
-        initial={{ x: 100, opacity: 0 }}
+        initial={mobileRecap ? false : { x: 100, opacity: 0 }}
         animate={{ x: 0, opacity: 1 }}
         exit={{ x: 100, opacity: 0 }}
         transition={{ type: "spring", damping: 30, stiffness: 150 }}
-        className="fixed top-0 right-0 bottom-0 w-full lg:max-w-xl z-50 overflow-hidden flex flex-col pointer-events-none"
+        className={mobileRecap
+          ? "relative w-full"
+          : "fixed top-0 right-0 bottom-0 w-full lg:max-w-xl z-50 overflow-hidden flex flex-col pointer-events-none"}
       >
-        <div className="flex-1 flex flex-col pointer-events-auto p-6 pb-24 lg:p-12 lg:pb-12">
+        <div className={mobileRecap
+          ? "flex flex-col px-6 pt-3 pb-[calc(var(--mobile-footer-height)+var(--safe-bottom)+1.5rem)]"
+          : "flex-1 flex flex-col pointer-events-auto p-6 pb-24 lg:p-12 lg:pb-12"}>
           {/* Header */}
-          <div className="flex justify-between items-start mb-12">
+          <div className={`flex justify-between items-start ${mobileRecap ? "mb-5" : "mb-12"}`}>
             <div className="space-y-4">
               <div className="flex items-center gap-4">
                 <div className="w-10 h-[1px] bg-black/20" />
@@ -134,8 +138,8 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
               : (language === "zh" ? "按 → 開啟 Recap" : "Press → to open Recap")}
           </p>}
           {/* Content */}
-          <div className="flex-1 relative overflow-hidden group/scroll">
-            <div className="absolute inset-0 overflow-y-auto custom-scrollbar space-y-12 pr-6 pb-12"
+          <div className={mobileRecap ? "" : "flex-1 relative overflow-hidden group/scroll"}>
+            <div className={mobileRecap ? "space-y-8" : "absolute inset-0 overflow-y-auto custom-scrollbar space-y-12 pr-6 pb-12"}
               onTouchStart={event=>{const touch=event.touches[0]; swipe.current={x:touch.clientX,y:touch.clientY};}}
               onTouchEnd={event=>{const start=swipe.current; const touch=event.changedTouches[0]; swipe.current=undefined;
                 if(mobileRecap || !canOpenRecap || !start || !touch)return;
