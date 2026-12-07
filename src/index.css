@@ -123,13 +123,22 @@ body {
   background: #94a3b8;
 }
 
-/* Continue the location panel's pale green across the recap, into the map. */
+/* The two viewport-sized pages meet at the same green edge. */
+.recap-scroll-surface {
+  --recap-seam: #eff6e7;
+  background: var(--recap-seam);
+}
+
+.location-scroll-edge {
+  background: linear-gradient(90deg, transparent, var(--recap-seam));
+}
+
 .recap-map-gradient {
   background: linear-gradient(0deg, #e6efda 0%, #edf5e4 43%, rgba(237, 245, 228, 0.88) 48%, transparent 65%);
 }
 
 @media (min-width: 768px) {
   .recap-map-gradient {
-    background: linear-gradient(90deg, #e5efda 0%, #edf5e4 32%, rgba(237, 245, 228, 0.94) 39%, rgba(237, 245, 228, 0.4) 51%, transparent 65%);
+    background: linear-gradient(90deg, var(--recap-seam) 0%, #e5efda 16%, #edf5e4 32%, rgba(237, 245, 228, 0.94) 39%, rgba(237, 245, 228, 0.4) 51%, transparent 65%);
   }
 }

@@ -3,7 +3,7 @@ import type { Journey, JourneyEvent } from "./journey";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import MapToolbar from "./components/MapToolbar";
 import { ensureAwakeningContent } from "./services/awakeningContent";
-import JourneyRecap from "./components/JourneyRecap";
+import JourneyRecap, {recapScrollTransition} from "./components/JourneyRecap";
 import JournalRecordRow from "./components/JournalRecordRow";
 import { buildReservationMapState, getReservationJournalRows, filterReservationsForUser, getLocalDate, type WakeReservation, type WakeMapFilter as MapLayerFilter } from "./reservationMap";
 import Map from "./components/Map";
@@ -30,7 +30,7 @@ import {
   isMainView,
   shouldRecenterOnMainView,
 } from "./mapSelection";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { Coffee, Loader2, AlertCircle, RefreshCw, Sun, Clock, Database, X, Volume2, VolumeX, Users, Globe2, ChevronLeft, ChevronRight } from "lucide-react";
 import { soundService } from "./services/soundService";
 
@@ -61,6 +61,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [journey, setJourney] = useState<Journey | null>(null);
   const [recapRecord, setRecapRecord] = useState<NotionRecord | null>(null);
+  const reduceRecapMotion = useReducedMotion();
   const [postcardOpen, setPostcardOpen] = useState(false);
   const [journeyEntryId, setJourneyEntryId] = useState<string>();
   const [postcard, setPostcard] = useState<{ journey: Journey; event: JourneyEvent; record: NotionRecord; userName: string } | null>(null);
@@ -673,7 +674,8 @@ export default function App() {
   // Keyboard Navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (loading || error || showEntryScreen || recapRecord) return;
+      if (loading || error || showEntryScreen || recapRecord ||
+          (e.target instanceof Element && e.target.closest("dialog[open]"))) return;
       if (e.key === "ArrowRight" && selectedRecord && !selectedGroup && !showDatabase &&
           selectedRecord.mapPointKind !== "reservation" &&
           !(e.target instanceof Element && e.target.closest("input, select, textarea, [contenteditable]"))) {
@@ -881,7 +883,11 @@ export default function App() {
   </div>;
 
   return (
-    <div className="relative w-screen h-[100dvh] overflow-hidden font-sans select-none bg-white">
+    <div className="recap-scroll-surface relative w-screen h-[100dvh] overflow-hidden font-sans select-none">
+      <motion.div data-location-page initial={false}
+        animate={{x: recapRecord && !reduceRecapMotion ? "-100%" : "0%"}}
+        transition={reduceRecapMotion ? {duration: 0} : recapScrollTransition}
+        className="absolute inset-0 bg-white">
       {/* Background Storm (Radial Emission & Grid Core) */}
       <ParticleStorm 
         isShifted={hasDetailPanelOpen} 
@@ -943,6 +949,8 @@ export default function App() {
           }}
         />
       </motion.div>
+
+      {selectedRecord && <div aria-hidden="true" className="location-scroll-edge pointer-events-none absolute inset-y-0 right-0 w-1/3" />}
 
       {/* Top Left: Header & Menu */}
       <motion.div 
@@ -1354,12 +1362,6 @@ export default function App() {
         {journeyError}
       </p>}
 
-      <AnimatePresence>
-        {recapRecord && <JourneyRecap key={recapRecord.id} record={recapRecord} language={language}
-          initialEventId={journeyEntryId} startAtLatest
-          onClose={() => { setRecapRecord(null); setJourneyEntryId(undefined); }} />}
-      </AnimatePresence>
-
       {postcard && <JourneyPostcard event={postcard.event} record={postcard.record}
         userName={postcard.userName} language={language} mobile={isMobileViewport} open={postcardOpen} onDismiss={() => setPostcardOpen(false)}
         onAccept={() => {
@@ -1451,6 +1453,13 @@ export default function App() {
           </motion.button>
         </div>
       </div>
+      </motion.div>
+
+      <AnimatePresence>
+        {recapRecord && <JourneyRecap key={recapRecord.id} record={recapRecord} language={language}
+          initialEventId={journeyEntryId} startAtLatest
+          onClose={() => { setRecapRecord(null); setJourneyEntryId(undefined); }} />}
+      </AnimatePresence>
     </div>
   );
 }

@@ -9,6 +9,8 @@ import {readJourneyRecap} from "../services/journey";
 import type {NotionRecord} from "../types";
 import {EventImage, eventTitle} from "./JourneyDetails";
 
+export const recapScrollTransition = {duration: 0.42, ease: "easeInOut" as const};
+
 export default function JourneyRecap({record, language, initialEventId, startAtLatest = false, onClose}: {
   key?: string;
   record: NotionRecord;
@@ -90,9 +92,9 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
   return (
     <motion.dialog ref={dialog}
       initial={reducedMotion ? false : {x: "100%"}}
-      animate={{x: 0}}
-      exit={reducedMotion ? {opacity: 0} : {x: "100%"}}
-      transition={{duration: reducedMotion ? 0 : 0.28, ease: "easeInOut"}} aria-label={zh ? "旅程回顧" : "Journey recap"}
+      animate={{x: "0%"}}
+      exit={reducedMotion ? {x: "0%"} : {x: "100%"}}
+      transition={reducedMotion ? {duration: 0} : recapScrollTransition} aria-label={zh ? "旅程回顧" : "Journey recap"}
       onCancel={event => { event.preventDefault(); onClose(); }}
       onKeyDown={event => {
         if (event.key === "ArrowLeft" && !(event.target instanceof Element && event.target.closest("input, select, textarea, [contenteditable]"))) {
@@ -100,7 +102,7 @@ export default function JourneyRecap({record, language, initialEventId, startAtL
           onClose();
         }
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#e6efda] p-0 text-gray-900">
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#e6efda] p-0 text-gray-900 backdrop:bg-transparent">
       {hasLocation && <iframe ref={iframe} src="/journey-map.html" onLoad={notify}
         title={zh ? "一整天的城市路線" : "The day’s city route"} className="absolute inset-0 h-full w-full border-0" />}
       <div aria-hidden="true" className="recap-map-gradient pointer-events-none absolute inset-0" />
