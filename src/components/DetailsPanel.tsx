@@ -159,7 +159,6 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
               {canOpenRecap && record && view === 1 ? <section className="space-y-4">
                 <h3 className="text-xl font-semibold">{getRecordCity(record,language)} · {getRecordCountry(record,language)}</h3>
                 <p className="font-mono text-xs">{getJournalDateLabel(record)} · {record.latitude.toFixed(4)}, {record.longitude.toFixed(4)}</p>
-                {record.wakeEventId && <WakeAcknowledgementDetails record={record} language={language} />}
               </section> :
               group ? (
                 /* Personnel List View */
