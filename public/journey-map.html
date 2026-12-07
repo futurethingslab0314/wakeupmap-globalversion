@@ -7,10 +7,18 @@
 const map=L.map('map',{zoomControl:false,scrollWheelZoom:false}).setView([20,0],2);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
 let layers;
+let recapMode=false;
+window.addEventListener('keydown',event=>{
+  if(!recapMode || (event.key!=='ArrowLeft' && event.key!=='ArrowRight'))return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  parent.postMessage({type:"journey-map-direction",direction:event.key==='ArrowLeft'?-1:1},location.origin);
+},true);
 window.addEventListener('message',({origin,source,data})=>{
   if(origin!==location.origin || source!==parent || data?.type!=='journey-map')return;
   const {anchor,events,eventId,mode,presses=[],language}=data;
-  if (mode === "recap" || mode === "recap-overview") {
+  recapMode=mode === "recap" || mode === "recap-overview";
+  if (recapMode) {
     layers?.remove();
     layers=L.layerGroup().addTo(map);
     map.invalidateSize();
@@ -27,11 +35,11 @@ window.addEventListener('message',({origin,source,data})=>{
     const points=mode==="recap-overview"
       ? [anchor,...events.flatMap(item=>[item.point,...item.route])]
       : active ? [active.point,...active.route] : [anchor];
-    const desktop=map.getSize().x>=768;
+    const desktop=map.getSize().x>=1024;
     map.fitBounds(L.latLngBounds(points),{
       maxZoom:mode==="recap-overview"?15:17,
       paddingTopLeft:desktop?[Math.min(map.getSize().x*.48,565)+30,70]:[30,62],
-      paddingBottomRight:desktop?[55,55]:[30,map.getSize().y*.46+20],
+      paddingBottomRight:desktop?[55,55]:[30,map.getSize().y*.46+84],
       animate:false,
     });
     return;

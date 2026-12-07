@@ -137,8 +137,39 @@ body {
   background: linear-gradient(0deg, #e6efda 0%, #edf5e4 43%, rgba(237, 245, 228, 0.88) 48%, transparent 65%);
 }
 
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   .recap-map-gradient {
     background: linear-gradient(90deg, var(--recap-seam) 0%, #e5efda 16%, #edf5e4 32%, rgba(237, 245, 228, 0.94) 39%, rgba(237, 245, 228, 0.4) 51%, transparent 65%);
   }
+}
+
+.mobile-recap-track {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.mobile-recap-track::-webkit-scrollbar {
+  display: none;
+}
+
+.mobile-location-page,
+.mobile-recap-page {
+  position: relative;
+  flex: 0 0 100%;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.mobile-location-page {
+  will-change: transform;
+}
+
+.mobile-recap-page .recap-map-gradient {
+  background: linear-gradient(90deg, var(--recap-seam), transparent 12%),
+    linear-gradient(0deg, #e6efda 0%, #edf5e4 52%, rgba(237, 245, 228, 0.88) 57%, transparent 73%);
 }

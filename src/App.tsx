@@ -62,6 +62,8 @@ export default function App() {
   const [journey, setJourney] = useState<Journey | null>(null);
   const [recapRecord, setRecapRecord] = useState<NotionRecord | null>(null);
   const reduceRecapMotion = useReducedMotion();
+  const recapTrack = useRef<HTMLDivElement>(null);
+  const [mobileOnRecap, setMobileOnRecap] = useState(false);
   const [postcardOpen, setPostcardOpen] = useState(false);
   const [journeyEntryId, setJourneyEntryId] = useState<string>();
   const [postcard, setPostcard] = useState<{ journey: Journey; event: JourneyEvent; record: NotionRecord; userName: string } | null>(null);
@@ -102,6 +104,8 @@ export default function App() {
     hasSelectedContinent: !!selectedCountry,
     hasSelectedGroup: !!selectedGroup,
   });
+  const mobileRecapRecord = isMobileViewport && mobileView === "detail" &&
+    selectedRecord?.mapPointKind !== "reservation" && !selectedGroup ? selectedRecord : null;
   const mobileNavVisibility = getMobileNavVisibility(mobileView);
   const headerAnimationState = getHeaderAnimationState(isMobileViewport, mobileView);
   const languageToggleState = getLanguageToggleState(isMobileViewport, mobileView);
@@ -671,10 +675,26 @@ export default function App() {
     setRecapRecord(record);
   }, []);
 
+  const scrollMobileRecap = useCallback((open: boolean) => {
+    const track = recapTrack.current;
+    track?.scrollTo({left: open ? track.clientWidth : 0, behavior: reduceRecapMotion ? "instant" : "smooth"});
+  }, [reduceRecapMotion]);
+
+  useEffect(() => {
+    if (mobileRecapRecord && recapRecord?.id === mobileRecapRecord.id) {
+      scrollMobileRecap(true);
+      setRecapRecord(null);
+    }
+  }, [mobileRecapRecord?.id, recapRecord?.id, scrollMobileRecap]);
+
+  useEffect(() => {
+    if (!mobileRecapRecord) setMobileOnRecap(false);
+  }, [mobileRecapRecord?.id]);
+
   // Keyboard Navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (loading || error || showEntryScreen || recapRecord ||
+      if (loading || error || showEntryScreen || recapRecord || mobileOnRecap ||
           (e.target instanceof Element && e.target.closest("dialog[open]"))) return;
       if (e.key === "ArrowRight" && selectedRecord && !selectedGroup && !showDatabase &&
           selectedRecord.mapPointKind !== "reservation" &&
@@ -749,7 +769,7 @@ export default function App() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [loading, error, showDatabase, sortedRecords, selectedRecord, selectedCountry, showEntryScreen, recapRecord, highlightedJournalIndex, openLocationDetails, visibleRecords, locationRecords, selectedGroup, openRecap]);
+  }, [loading, error, showDatabase, sortedRecords, selectedRecord, selectedCountry, showEntryScreen, recapRecord, highlightedJournalIndex, openLocationDetails, visibleRecords, locationRecords, selectedGroup, openRecap, mobileOnRecap]);
 
   if (showEntryScreen) {
     return (
@@ -884,10 +904,16 @@ export default function App() {
 
   return (
     <div className="recap-scroll-surface relative w-screen h-[100dvh] overflow-hidden font-sans select-none">
+      <div ref={recapTrack} onScroll={event => {
+        const track = event.currentTarget;
+        setMobileOnRecap(Boolean(mobileRecapRecord && track.scrollLeft >= track.clientWidth / 2));
+      }} className={`absolute inset-0 ${mobileRecapRecord ? "mobile-recap-track" : ""}`}>
       <motion.div data-location-page initial={false}
-        animate={{x: recapRecord && !reduceRecapMotion ? "-100%" : "0%"}}
+        animate={{x: !isMobileViewport && recapRecord && !reduceRecapMotion ? "-100%" : "0%"}}
         transition={reduceRecapMotion ? {duration: 0} : recapScrollTransition}
-        className="absolute inset-0 bg-white">
+        aria-hidden={mobileOnRecap || undefined}
+        {...(mobileOnRecap ? {inert: ""} : {})}
+        className={`bg-white ${mobileRecapRecord ? "mobile-location-page" : "absolute inset-0"}`}>
       {/* Background Storm (Radial Emission & Grid Core) */}
       <ParticleStorm 
         isShifted={hasDetailPanelOpen} 
@@ -1381,6 +1407,7 @@ export default function App() {
         record={selectedRecord}
         startOnAwakening={!!selectedRecord && selectedRecord.id === awakeningDetailsId}
         onOpenRecap={openRecap}
+        mobileRecap={!!mobileRecapRecord}
         country={selectedCountry}
         group={selectedGroup}
         records={showWakeupToday ? records : visibleRecords}
@@ -1400,8 +1427,15 @@ export default function App() {
         }}
       />
 
+      </motion.div>
+      {mobileRecapRecord && <JourneyRecap
+        key={`${mobileRecapRecord.id}:${journeyEntryId ?? ""}`}
+        record={mobileRecapRecord} language={language} initialEventId={journeyEntryId}
+        startAtLatest embedded active={mobileOnRecap} onClose={() => scrollMobileRecap(false)} />}
+      </div>
+
       {/* Mobile Navigation Controls */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-[100] pointer-events-auto border-t border-black bg-white safe-bottom-pad">
+      {!mobileOnRecap && <div className="lg:hidden fixed bottom-0 left-0 right-0 z-[100] pointer-events-auto border-t border-black bg-white safe-bottom-pad">
         <div className="flex items-center w-full h-16">
           {/* Left Arrow - Journal */}
           <motion.button
@@ -1441,22 +1475,26 @@ export default function App() {
             whileTap={{ scale: 0.95 }}
             onClick={() => {
               soundService.playClick();
-              if (showDatabase) {
+              if (mobileRecapRecord) {
+                setJourneyEntryId(undefined);
+                scrollMobileRecap(true);
+              } else if (showDatabase) {
                 setShowDatabase(false);
               } else if (sortedRecords.length > 0) {
                 openLocationDetails(getLatestRecord(visibleRecords) ?? sortedRecords[0]);
               }
             }}
-            className={`${mobileNavVisibility.showRight ? "flex" : "hidden"} flex-1 h-full items-center justify-center border-l border-black active:bg-black/5 transition-colors`}
+            aria-label={mobileRecapRecord ? "Recap" : language === "zh" ? "下一頁" : "Next page"}
+            className={`${mobileNavVisibility.showRight || mobileRecapRecord ? "flex" : "hidden"} flex-1 h-full items-center justify-center border-l border-black active:bg-black/5 transition-colors`}
           >
-            <ChevronRight className="w-6 h-6 text-black" />
+            {mobileRecapRecord && <span className="mr-1 font-mono text-xs font-bold">Recap</span>}
+            <ChevronRight aria-hidden="true" className="w-6 h-6 text-black" />
           </motion.button>
         </div>
-      </div>
-      </motion.div>
+      </div>}
 
       <AnimatePresence>
-        {recapRecord && <JourneyRecap key={recapRecord.id} record={recapRecord} language={language}
+        {!isMobileViewport && recapRecord && <JourneyRecap key={recapRecord.id} record={recapRecord} language={language}
           initialEventId={journeyEntryId} startAtLatest
           onClose={() => { setRecapRecord(null); setJourneyEntryId(undefined); }} />}
       </AnimatePresence>

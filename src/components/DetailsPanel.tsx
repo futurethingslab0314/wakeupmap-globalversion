@@ -14,6 +14,7 @@ import WakeAcknowledgementDetails from "./WakeAcknowledgementDetails";
 interface DetailsPanelProps {
   record: NotionRecord | null;
   startOnAwakening?: boolean;
+  mobileRecap?: boolean;
   onOpenRecap?: (record: NotionRecord) => void;
   country: string | null;
   group: NotionRecord[] | null;
@@ -28,7 +29,7 @@ interface DetailsPanelProps {
 }
 
 const DetailsPanel: React.FC<DetailsPanelProps> = ({
-  record, startOnAwakening = false, onOpenRecap,
+  record, startOnAwakening = false, mobileRecap = false, onOpenRecap,
   country,
   group,
   records,
@@ -121,18 +122,18 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
                 )}
               </div>
             </div>
-            {canOpenRecap ? (
+            {canOpenRecap && !mobileRecap ? (
               <button type="button" onClick={() => changeView(2)} aria-keyshortcuts="ArrowRight"
                 className="group flex min-h-12 min-w-12 shrink-0 flex-col items-center justify-center gap-1 p-2 text-gray-600 transition-colors hover:text-black focus-visible:outline-2">
                 <ArrowRight aria-hidden="true" className="size-6 transition-transform motion-safe:group-hover:translate-x-1" />
                 <span className="font-mono text-[10px] font-bold tracking-wide">Recap</span>
               </button>
-            ) : (
+            ) : !mobileRecap ? (
               <button type="button" onClick={onClose} aria-label={language === "zh" ? "關閉地點資料" : "Close location data"}
                 className="group rounded-full p-2 transition-colors hover:bg-black/5">
                 <X aria-hidden="true" className="size-6 text-gray-400 group-hover:text-black" />
               </button>
-            )}
+            ) : null}
           </div>
 
           {canOpenRecap && <nav className="mb-5 border-b border-black/10" aria-label={text.locationData}>
@@ -142,7 +143,9 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
                   className={`min-h-11 text-left ${view===index?"border-b-2 border-accent-neon font-bold":"text-gray-500"}`}>{label}</button>)}
             </div>
             <p className="pb-2 text-right font-mono text-[10px] text-gray-500">
-              {language === "zh" ? "按 → 或向右滑" : "Press → or swipe right"}
+              {mobileRecap
+                ? (language === "zh" ? "向左拖曳，或按下方 → 開啟 Recap" : "Drag left or press → below to open Recap")
+                : (language === "zh" ? "按 → 開啟 Recap" : "Press → to open Recap")}
             </p>
           </nav>}
           {/* Content */}
@@ -150,7 +153,7 @@ const DetailsPanel: React.FC<DetailsPanelProps> = ({
             <div className="absolute inset-0 overflow-y-auto custom-scrollbar space-y-12 pr-6 pb-12"
               onTouchStart={event=>{const touch=event.touches[0]; swipe.current={x:touch.clientX,y:touch.clientY};}}
               onTouchEnd={event=>{const start=swipe.current; const touch=event.changedTouches[0]; swipe.current=undefined;
-                if(!canOpenRecap || !start || !touch)return;
+                if(mobileRecap || !canOpenRecap || !start || !touch)return;
                 const x=touch.clientX-start.x, y=touch.clientY-start.y;
                 if(x>65 && x>Math.abs(y)*1.7) changeView(2);}}>
               {canOpenRecap && record && view === 1 ? <section className="space-y-4">
