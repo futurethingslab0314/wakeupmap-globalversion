@@ -2,6 +2,7 @@ import {journeyObserverChance, observerStoryDirection} from "../src/server/servi
 import { normalizePage } from "./notion-data.js";
 import { callOpenAIText, loadWorldCities } from "./wake-up-now.js";
 import { callOpenAIImage } from "./wake-up-image.js";
+import { journeyEventDataSource, upsertJourneyNotionEvent } from "../src/server/services/journeyNotion.js";
 import { createJourneyStore, recordJourneyPress } from "../src/server/services/journeyStore.js";
 import { findWakeAcknowledgementPage, getDailyAwakeningId } from "../src/server/services/wakeuphereAcknowledgement.js";
 import { getJourneyDaylight } from "../src/server/services/journeyDaylight.js";
@@ -260,6 +261,18 @@ export default async function handler(request: {method?: string; body?: Record<s
     }
     stage = "storage";
     const store = createJourneyStore(record.id);
+    const dataSourceId = journeyEventDataSource(databaseId);
+    const syncNotion = async (event: JourneyEvent, imageUrl?: string) => {
+      if (!dataSourceId) return;
+      try {
+        await store.withNotionEventLock(event.id, () =>
+          upsertJourneyNotionEvent({apiKey, dataSourceId}, record, event, imageUrl));
+      } catch (error) {
+        console.warn("Journey event Notion sync deferred", {eventId: event.id, message: (error as Error).message});
+        return false;
+      }
+      return true;
+    };
     if (action === "read" || action === "recap") {
       const {state} = await store.read();
       return response.status(200).json({ok: true, record, events: state.events, presses: state.presses});
@@ -314,7 +327,8 @@ export default async function handler(request: {method?: string; body?: Record<s
       const imageUrl = await store.mealImage(imageKey, () => callOpenAIImage(
         overhead ? overheadPrompt : prompt, {quality: "low"},
       ));
-      return response.status(imageUrl ? 200 : 202).json({ok: true, imageUrl});
+      const notionSynced = imageUrl && overhead ? await syncNotion(event, imageUrl) : undefined;
+      return response.status(imageUrl ? 200 : 202).json({ok: true, imageUrl, notionSynced});
     }
     if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) {
       return response.status(400).json({error: "Invalid journey press ID"});
@@ -338,8 +352,9 @@ export default async function handler(request: {method?: string; body?: Record<s
         stage = "save-event";
         return event;
       });
+    const notionSynced = result.event ? await syncNotion(result.event) : undefined;
     return response.status(result.pending ? 202 : 200).json({
-      ok: true, record, events: result.state.events, presses: result.state.presses, event: result.event,
+      ok: true, record, events: result.state.events, presses: result.state.presses, event: result.event, notionSynced,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

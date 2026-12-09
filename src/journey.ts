@@ -3,6 +3,7 @@ export type JourneyEvent = {
   id: string;
   pressedAt: string;
   localTime: string;
+  localDate?: string;
   place: string;
   point: JourneyPoint;
   route: JourneyPoint[];

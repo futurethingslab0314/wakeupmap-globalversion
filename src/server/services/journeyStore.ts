@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { createR2ObjectRequester } from "../../../api/wake-up-image.js";
 import type { JourneyEvent, JourneyPress } from "../../journey.js";
 
@@ -12,6 +12,34 @@ export function createJourneyStore(recordId: string) {
   const prefix = "journeys/v1/" + createHmac("sha256", process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY!)
     .update(recordId.replaceAll("-", "").toLowerCase()).digest("hex");
   return {
+    async withNotionEventLock(eventId: string, sync: () => Promise<void>) {
+      const key = prefix + "/notion/" + encodeURIComponent(eventId) + ".lock";
+      const claim = async (condition: Record<string, string>) =>
+        request("PUT", key, Buffer.from(JSON.stringify({lease: randomUUID()})), "application/json", condition);
+      for (const delay of [0, 200, 500, 1200, 2500]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        let locked = await claim({"if-none-match": "*"});
+        if (locked.status === 409 || locked.status === 412) {
+          const prior = await request("GET", key);
+          if (prior.status === 404) continue;
+          const tag = prior.headers.get("etag");
+          if (!prior.ok || !tag) continue;
+          const lease = await prior.json();
+          if (!lease.released && !(Date.now() - Date.parse(prior.headers.get("last-modified") || "") > 45_000)) continue;
+          locked = await claim({"if-match": tag});
+          if (locked.status === 409 || locked.status === 412) continue;
+        }
+        if (!locked.ok) throw Error(`Journey Notion lock failed (${locked.status})`);
+        const tag = locked.headers.get("etag");
+        try {
+          await sync();
+        } finally {
+          if (tag) await request("PUT", key, Buffer.from('{"released":true}'), "application/json", {"if-match": tag});
+        }
+        return;
+      }
+      throw Error("Journey Notion sync is busy");
+    },
     async read(): Promise<{state: JourneyState; tag?: string}> {
       const response = await request("GET", prefix + "/state.json");
       if (response.status === 404) return {state: {events: [], presses: []}};
