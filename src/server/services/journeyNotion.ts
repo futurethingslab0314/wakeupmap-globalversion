@@ -23,6 +23,7 @@ export async function upsertJourneyNotionEvent(
   record: NotionRecord,
   event: JourneyEvent,
   imageUrl?: string,
+  fillMissingPhotoOnly = false,
 ) {
   const request = async (path: string, method: "POST" | "PATCH", body: object) => {
     const result = await fetch("https://api.notion.com/v1/" + path, {
@@ -41,10 +42,12 @@ export async function upsertJourneyNotionEvent(
   });
   const existing = lookup.results?.[0];
   if (existing) {
-    if (imageUrl && existing.properties?.["照片網址"]?.url !== imageUrl) {
+    const existingPhoto = existing.properties?.["照片網址"]?.url;
+    if (imageUrl && existingPhoto !== imageUrl && (!fillMissingPhotoOnly || !existingPhoto)) {
       await request(`pages/${encodeURIComponent(existing.id)}`, "PATCH", {properties: {"照片網址": {url: imageUrl}}});
+      return "photo-added" as const;
     }
-    return;
+    return "unchanged" as const;
   }
 
   const place = [...new Set([event.place, record.city, record.country].filter(Boolean))].join(" · ");
@@ -62,4 +65,5 @@ export async function upsertJourneyNotionEvent(
       ...(imageUrl ? {"照片網址": {url: imageUrl}} : {}),
     },
   });
+  return "created" as const;
 }

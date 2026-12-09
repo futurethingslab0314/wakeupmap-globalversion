@@ -215,7 +215,7 @@ export default async function handler(request: {method?: string; body?: Record<s
   response: {status(code: number): {json(payload: unknown): unknown}; setHeader?(name: string, value: string): void}) {
   response.setHeader?.("Cache-Control", "no-store");
   if (request.method !== "POST") return response.status(405).json({error: "Method Not Allowed"});
-  const {userName, action, requestId, eventId, recordId, carryPrevious} = request.body || {};
+  const {userName, action, requestId, eventId, recordId, carryPrevious, existingOnly} = request.body || {};
   if (!notBlank(userName) || !["read", "recap", "peek", "meal-image", "event-image"].includes(String(action))) {
     return response.status(400).json({error: "Missing journey user or action"});
   }
@@ -225,6 +225,9 @@ export default async function handler(request: {method?: string; body?: Record<s
   try {
     const now = new Date();
     const dailyId = getDailyAwakeningId(userName, now);
+    if (existingOnly === true && (action !== "event-image" || typeof recordId !== "string")) {
+      return response.status(400).json({error:"An awakening record is required to sync a stored event"});
+    }
     const historical = action === "recap" || (action === "event-image" && recordId !== undefined);
     if (historical && (typeof recordId !== "string" || !/^(?:[\da-f]{32}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.test(recordId))) {
       return response.status(400).json({error:"Invalid awakening record"});
@@ -262,16 +265,15 @@ export default async function handler(request: {method?: string; body?: Record<s
     stage = "storage";
     const store = createJourneyStore(record.id);
     const dataSourceId = journeyEventDataSource(databaseId);
-    const syncNotion = async (event: JourneyEvent, imageUrl?: string) => {
+    const syncNotion = async (event: JourneyEvent, imageUrl?: string, fillMissingPhotoOnly = false) => {
       if (!dataSourceId) return;
       try {
-        await store.withNotionEventLock(event.id, () =>
-          upsertJourneyNotionEvent({apiKey, dataSourceId}, record, event, imageUrl));
+        return await store.withNotionEventLock(event.id, () =>
+          upsertJourneyNotionEvent({apiKey, dataSourceId}, record, event, imageUrl, fillMissingPhotoOnly));
       } catch (error) {
         console.warn("Journey event Notion sync deferred", {eventId: event.id, message: (error as Error).message});
         return false;
       }
-      return true;
     };
     if (action === "read" || action === "recap") {
       const {state} = await store.read();
@@ -282,6 +284,16 @@ export default async function handler(request: {method?: string; body?: Record<s
       const event = state.events.find(item => item.id === eventId);
       if (!event || (action === "meal-image" && !event.meal)) {
         return response.status(404).json({error: "Journey image not found"});
+      }
+      const revisionKey = event.imageRevision ? `${event.id}-${event.imageRevision}` : event.id;
+      if (existingOnly === true) {
+        const keys = [...new Set([revisionKey, event.id].flatMap(key =>
+          [key + "-top-v2", key + "-top-v1", key + "-top", key]))];
+        const imageUrl = await store.findExistingEventImage(keys);
+        const notionResult = await syncNotion(event, imageUrl, true);
+        return response.status(notionResult ? 200 : 502).json({
+          ok: !!notionResult, imageUrl: imageUrl ?? null, notionSynced: !!notionResult, notionResult,
+        });
       }
       stage = "image";
       const snapshots = [
@@ -322,12 +334,11 @@ export default async function handler(request: {method?: string; body?: Record<s
           photoSubject: captionEvent.photoSubject, closingLine: captionEvent.closingLine,
         }),
       ].join("\n");
-      const revisionKey = event.imageRevision ? `${event.id}-${event.imageRevision}` : event.id;
       const imageKey = overhead ? `${revisionKey}-top-v2` : revisionKey;
       const imageUrl = await store.mealImage(imageKey, () => callOpenAIImage(
         overhead ? overheadPrompt : prompt, {quality: "low"},
       ));
-      const notionSynced = imageUrl && overhead ? await syncNotion(event, imageUrl) : undefined;
+      const notionSynced = imageUrl && overhead ? !!(await syncNotion(event, imageUrl)) : undefined;
       return response.status(imageUrl ? 200 : 202).json({ok: true, imageUrl, notionSynced});
     }
     if (typeof requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(requestId)) {
@@ -352,7 +363,7 @@ export default async function handler(request: {method?: string; body?: Record<s
         stage = "save-event";
         return event;
       });
-    const notionSynced = result.event ? await syncNotion(result.event) : undefined;
+    const notionSynced = result.event ? !!(await syncNotion(result.event)) : undefined;
     return response.status(result.pending ? 202 : 200).json({
       ok: true, record, events: result.state.events, presses: result.state.presses, event: result.event, notionSynced,
     });

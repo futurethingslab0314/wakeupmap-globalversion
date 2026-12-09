@@ -12,7 +12,7 @@ export function createJourneyStore(recordId: string) {
   const prefix = "journeys/v1/" + createHmac("sha256", process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY!)
     .update(recordId.replaceAll("-", "").toLowerCase()).digest("hex");
   return {
-    async withNotionEventLock(eventId: string, sync: () => Promise<void>) {
+    async withNotionEventLock<T>(eventId: string, sync: () => Promise<T>) {
       const key = prefix + "/notion/" + encodeURIComponent(eventId) + ".lock";
       const claim = async (condition: Record<string, string>) =>
         request("PUT", key, Buffer.from(JSON.stringify({lease: randomUUID()})), "application/json", condition);
@@ -32,11 +32,10 @@ export function createJourneyStore(recordId: string) {
         if (!locked.ok) throw Error(`Journey Notion lock failed (${locked.status})`);
         const tag = locked.headers.get("etag");
         try {
-          await sync();
+          return await sync();
         } finally {
           if (tag) await request("PUT", key, Buffer.from('{"released":true}'), "application/json", {"if-match": tag});
         }
-        return;
       }
       throw Error("Journey Notion sync is busy");
     },
@@ -67,6 +66,16 @@ export function createJourneyStore(recordId: string) {
         await new Promise(resolve => setTimeout(resolve, 1100 * (attempt + 1)));
       }
       return false;
+    },
+    async findExistingEventImage(eventIds: string[]): Promise<string | undefined> {
+      const publicBase = process.env.CLOUDFLARE_R2_PUBLIC_URL;
+      if (!publicBase) throw Error("Missing image storage public URL");
+      for (const eventId of eventIds) {
+        const key = prefix + "/" + eventId + ".png";
+        const object = await request("HEAD", key);
+        if (object.ok) return publicBase.replace(/\/$/, "") + "/" + key;
+        if (object.status !== 404) throw Error(`Journey photo lookup failed (${object.status})`);
+      }
     },
     async mealImage(eventId: string, generate: () => Promise<Uint8Array>) {
       const publicBase = process.env.CLOUDFLARE_R2_PUBLIC_URL;
