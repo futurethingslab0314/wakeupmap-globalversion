@@ -592,6 +592,11 @@ async function getExistingLocationLabels(
 export function selectCity(nowUtcIso: string, recentCityNames: string[], body: WakeUpNowBody, context: WakeUpContext): WorldCity {
   const recent = new Set(recentCityNames.map((city) => city.toLowerCase()));
   const cities = loadWorldCities(nowUtcIso);
+  const baseCity = findCurrentBaseCity(body, cities);
+  if (baseCity && getMinuteDiffToEight(nowUtcIso, baseCity.timezone) <= 10) {
+    return baseCity;
+  }
+
   const targetLatitude = getTargetLatitude(body, context);
   const differences = new Map<string, number>();
   const difference = (zone: string) => {
@@ -626,28 +631,34 @@ export function selectCity(nowUtcIso: string, recentCityNames: string[], body: W
   return ranked[0].city;
 }
 
-function resolveCurrentBaseLabel(body: WakeUpNowBody, cities: WorldCity[]): string | undefined {
-  if (body.currentBase?.trim()) {
-    return body.currentBase.trim();
-  }
-
-  if (typeof body.currentBaseLatitude !== "number" || typeof body.currentBaseLongitude !== "number") {
+function findCurrentBaseCity(body: WakeUpNowBody, cities: WorldCity[]): WorldCity | undefined {
+  const { currentBaseLatitude: latitude, currentBaseLongitude: longitude } = body;
+  if (
+    typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+    typeof longitude !== "number" || !Number.isFinite(longitude) || Math.abs(longitude) > 180
+  ) {
     return undefined;
   }
 
-  const nearestCity = [...cities].sort(
-    (left, right) =>
-      getDistanceBetweenCoordinates(
-        { latitude: body.currentBaseLatitude as number, longitude: body.currentBaseLongitude as number },
-        left,
-      ) -
-      getDistanceBetweenCoordinates(
-        { latitude: body.currentBaseLatitude as number, longitude: body.currentBaseLongitude as number },
-        right,
-      ),
-  )[0];
+  const coordinates = { latitude, longitude };
+  let nearestCity: WorldCity | undefined;
+  let nearestDistance = Infinity;
+  for (const city of cities) {
+    const distance = getDistanceBetweenCoordinates(coordinates, city);
+    if (distance < nearestDistance) {
+      nearestCity = city;
+      nearestDistance = distance;
+    }
+  }
+  return nearestCity;
+}
 
-  return nearestCity ? `${nearestCity.city}, ${nearestCity.country}` : undefined;
+function resolveCurrentBaseLabel(body: WakeUpNowBody, cities: WorldCity[]): string | undefined {
+  const label = body.currentBase?.trim();
+  if (label) return label;
+
+  const city = findCurrentBaseCity(body, cities);
+  return city ? `${city.city}, ${city.country}` : undefined;
 }
 
 function getOpenAIApiKey(): string {

@@ -30,7 +30,7 @@ function getLocalMinutesFromTimeZone(nowUtcIso: string, timezone: string): numbe
   return hour * 60 + minute;
 }
 
-function getMinuteDiffToEight(nowUtcIso: string, city: CityMappingRecord): number {
+export function getMinuteDiffToEight(nowUtcIso: string, city: CityMappingRecord): number {
   const normalizedMinutes = city.timezone
     ? getLocalMinutesFromTimeZone(nowUtcIso, city.timezone)
     : getLocalMinutesFromUtcOffset(nowUtcIso, city.utcOffset);

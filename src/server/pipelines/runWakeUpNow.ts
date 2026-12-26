@@ -7,7 +7,7 @@ import { generateGreeting } from "../skills/generateGreeting";
 import { generateLocalBreakfast } from "../skills/generateLocalBreakfast";
 import { generateStory } from "../skills/generateStory";
 import { readFromNotion } from "../skills/readFromNotion";
-import { selectCity } from "../skills/selectCity";
+import { getMinuteDiffToEight, selectCity } from "../skills/selectCity";
 
 interface RunWakeUpNowInput {
   request: WakeUpNowRequest;
@@ -115,17 +115,16 @@ function findExistingLocationLabels(
   };
 }
 
-function resolveCurrentBaseLabel(
+function findCurrentBaseCity(
   request: WakeUpNowRequest,
   cities: CityMappingRecord[],
-): string | undefined {
-  if (request.currentBase?.trim()) {
-    return request.currentBase.trim();
-  }
+): CityMappingRecord | undefined {
 
   if (
-    typeof request.currentBaseLatitude !== "number" ||
-    typeof request.currentBaseLongitude !== "number"
+    typeof request.currentBaseLatitude !== "number" || !Number.isFinite(request.currentBaseLatitude) ||
+    Math.abs(request.currentBaseLatitude) > 90 ||
+    typeof request.currentBaseLongitude !== "number" || !Number.isFinite(request.currentBaseLongitude) ||
+    Math.abs(request.currentBaseLongitude) > 180
   ) {
     return undefined;
   }
@@ -142,7 +141,7 @@ function resolveCurrentBaseLabel(
       ),
   )[0];
 
-  return nearestCity ? `${nearestCity.city}, ${nearestCity.country}` : undefined;
+  return nearestCity;
 }
 
 export async function runWakeUpNow(input: RunWakeUpNowInput): Promise<WakeUpNowResult> {
@@ -158,20 +157,24 @@ export async function runWakeUpNow(input: RunWakeUpNowInput): Promise<WakeUpNowR
     recentRecords: userRecords,
   });
   const cities = input.cities ?? loadWorldCities(context.nowUtcIso);
-  const currentBaseLabel = resolveCurrentBaseLabel(input.request, cities);
-  const selected = selectCity({
-    nowUtcIso: context.nowUtcIso,
-    cities,
-    recentRecords: allRecords,
-    ...(typeof input.request.currentBaseLatitude === "number"
-      ? { currentBaseLatitude: input.request.currentBaseLatitude }
-      : {}),
-    ...(typeof input.request.currentBaseLongitude === "number"
-      ? { currentBaseLongitude: input.request.currentBaseLongitude }
-      : {}),
-    currentBaseLocalDate: context.recordedAtDate,
-    currentBaseLocalMinute: context.recordedAtMinute,
-  });
+  const baseCity = findCurrentBaseCity(input.request, cities);
+  const currentBaseLabel = input.request.currentBase?.trim() ||
+    (baseCity ? `${baseCity.city}, ${baseCity.country}` : undefined);
+  const selected = baseCity && getMinuteDiffToEight(context.nowUtcIso, baseCity) <= 10
+    ? { city: baseCity }
+    : selectCity({
+        nowUtcIso: context.nowUtcIso,
+        cities,
+        recentRecords: allRecords,
+        ...(typeof input.request.currentBaseLatitude === "number"
+          ? { currentBaseLatitude: input.request.currentBaseLatitude }
+          : {}),
+        ...(typeof input.request.currentBaseLongitude === "number"
+          ? { currentBaseLongitude: input.request.currentBaseLongitude }
+          : {}),
+        currentBaseLocalDate: context.recordedAtDate,
+        currentBaseLocalMinute: context.recordedAtMinute,
+      });
   const existingLocationLabels = findExistingLocationLabels(allRecords, selected.city);
   const localizedNames = await localizeLocationNames({
     openai: input.openai,

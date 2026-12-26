@@ -456,7 +456,7 @@ export default function App() {
         language,
         userName: trimmedUserName,
         clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        clientIsoTime: new Date().toISOString(),
+        clientIsoTime: pressedAt,
         ...(currentBase ? {
           currentBaseLatitude: currentBase.latitude,
           currentBaseLongitude: currentBase.longitude,
