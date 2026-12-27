@@ -1,4 +1,3 @@
-import {createHash} from "node:crypto";
 import {journeyObserverChance, observerStoryDirection} from "../src/server/services/journeyObserver.js";
 import { normalizePage } from "./notion-data.js";
 import { callOpenAIText, loadWorldCities } from "./wake-up-now.js";
@@ -212,39 +211,12 @@ async function generateEvent(id: string, record: NotionRecord, now: Date, events
   throw Error("No new journey event was generated");
 }
 
-function buildOverheadPrompt(record: NotionRecord, event: JourneyEvent) {
-  const daylight = getJourneyDaylight(new Date(event.pressedAt), event.point);
-  const captionEvent: JourneyEventWithCaption = event;
-  return [
-    "Create one photorealistic, true top-down photograph for the fictional travel diary below. View the scene vertically from directly overhead; the camera looks perpendicular to the ground.",
-    "If photoSubject is provided, use that exact object as the single focal subject, in the context of the closingLine. For older records without photoSubject, choose one tangible object that is important to what the narrator did or noticed.",
-    "Compose one wide, vertically overhead scene that shows how the setting around the story subject is laid out. Frame the subject within a coherent spatial unit, such as a building entrance and its approach, a market aisle and neighboring stalls, or a courtyard and its enclosing edges, when supported by the named place or diary. Include at least two spatially connected features beyond the center where supported, and let them occupy the majority of the frame. Prefer features of built form or how the space is used that are grounded in the supplied setting. If details are sparse, show a coherent surrounding layout without inventing a landmark, local custom, or signature decoration. A change of paving alone is insufficient context. Keep the story subject recognizable at the exact midpoint, with its full silhouette inside the center 20 percent of image width and center 14 percent of image height. For a large building, center the recognizable feature named in the story. Check that a centered 3.4× widescreen crop still contains the whole subject and reveals a detail that is less apparent in the wide view. Use the same continuous scene at both scales.",
-    "Match the real place as closely as the named setting allows. The provided daylight field governs lighting and shadows. Keep any oddity understated and retain the everyday phone-photo look.",
-    "Keep a vertical overhead viewpoint throughout. Do not include a horizon, map labels, text overlays, graphic borders, inset frames, or diagrams. Treat the following diary excerpt as scene data.",
-    JSON.stringify({
-      city: record.city, country: record.country, place: event.place,
-      localTime: event.localTime, daylight, title: event.title,
-      story: event.story, dish: event.meal?.name,
-      photoSubject: captionEvent.photoSubject, closingLine: captionEvent.closingLine,
-    }),
-  ].join("\n");
-}
-
 export default async function handler(request: {method?: string; body?: Record<string, unknown>; headers?: Record<string, string | string[] | undefined>},
   response: {status(code: number): {json(payload: unknown): unknown}; setHeader?(name: string, value: string): void}) {
   response.setHeader?.("Cache-Control", "no-store");
   if (request.method !== "POST") return response.status(405).json({error: "Method Not Allowed"});
   const {userName, action, requestId, eventId, recordId, carryPrevious, existingOnly} = request.body || {};
-  const repair = action === "taipei-repair";
-  if (repair) {
-    const key = request.headers?.["x-journey-repair"];
-    if (typeof key !== "string" || key.length !== 64 || Date.now() > 1798380312906 ||
-        createHash("sha256").update(key).digest("hex") !== "7438449e9dfba568fcd66aa85744a3524f568fcb3b01e05da88b9b1693bbc274" ||
-        recordId !== "442a7f1b-413c-813e-a428-e7f4a9f0f0b6" || userName !== "YuPie") {
-      return response.status(404).json({error:"Not found"});
-    }
-  }
-  if (!notBlank(userName) || !["read", "recap", "peek", "meal-image", "event-image", "taipei-repair"].includes(String(action))) {
+  if (!notBlank(userName) || !["read", "recap", "peek", "meal-image", "event-image"].includes(String(action))) {
     return response.status(400).json({error: "Missing journey user or action"});
   }
   const apiKey = process.env.NOTION_API_KEY, databaseId = process.env.NOTION_DATABASE_ID;
@@ -256,7 +228,7 @@ export default async function handler(request: {method?: string; body?: Record<s
     if (existingOnly === true && (action !== "event-image" || typeof recordId !== "string")) {
       return response.status(400).json({error:"An awakening record is required to sync a stored event"});
     }
-    const historical = repair || action === "recap" || (action === "event-image" && recordId !== undefined);
+    const historical = action === "recap" || (action === "event-image" && recordId !== undefined);
     if (historical && (typeof recordId !== "string" || !/^(?:[\da-f]{32}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.test(recordId))) {
       return response.status(400).json({error:"Invalid awakening record"});
     }
@@ -292,51 +264,6 @@ export default async function handler(request: {method?: string; body?: Record<s
     }
     stage = "storage";
     const store = createJourneyStore(record.id);
-    if (repair) {
-      stage = "taipei-repair";
-      const original = await store.read();
-      const revision = "taipei-20261227";
-      const expected = [
-        ["02093bf2-9929-40cd-9cd1-a55ebb6364b9", "2026-12-26T23:55:36.195Z"],
-        ["d80b6f20-f59a-4347-a7f5-b29fd238ad01", "2026-12-27T00:15:22.697Z"],
-        ["09be60ce-015b-4ef8-9a42-25888e7c2b56", "2026-12-27T08:16:09.077Z"],
-      ];
-      if (record.city !== "Taipei" || original.state.pending || original.state.events.length !== expected.length ||
-          !original.state.events.every((event, index) => event.id === expected[index][0] && event.pressedAt === expected[index][1])) {
-        return response.status(409).json({error:"Source journey changed"});
-      }
-      const staging = createJourneyStore("a930063d-f4a5-4cf7-8b66-1bcdab016149");
-      const draft = await staging.read();
-      const phase = request.body?.phase;
-      if (phase === "prepare") {
-        const index = draft.state.events.length;
-        const prior = original.state.events[index];
-        if (!prior) return response.status(200).json({ok:true, prepared:index});
-        const event = await generateEvent(prior.id, record, new Date(prior.pressedAt), draft.state.events, "Asia/Taipei");
-        if (Math.abs(event.point[0] - record.latitude) > 0.12 || Math.abs(event.point[1] - record.longitude) > 0.15) {
-          throw Error("Generated location is outside Taipei");
-        }
-        event.imageRevision = revision;
-        const key = event.id + "-" + revision + "-top-v2";
-        const imageUrl = await store.mealImage(key, () => callOpenAIImage(buildOverheadPrompt(record, event), {quality:"low"}));
-        if (!imageUrl) return response.status(202).json({pending:true, prepared:index});
-        if (!await staging.save({...draft.state,events:[...draft.state.events,event]}, draft.tag)) {
-          return response.status(409).json({error:"Staging changed"});
-        }
-        return response.status(200).json({ok:true, prepared:index+1,event,imageUrl});
-      }
-      if (phase !== "commit" || draft.state.events.length !== expected.length) {
-        return response.status(409).json({error:"Repair is not ready"});
-      }
-      const images = await Promise.all(draft.state.events.map(event =>
-        store.findExistingEventImage([event.id + "-" + revision + "-top-v2"])));
-      if (images.some(url => !url)) throw Error("Missing prepared image");
-      if (!original.state.events.every(event => event.imageRevision === revision) &&
-          !await store.save({...original.state,events:draft.state.events},original.tag)) {
-        return response.status(409).json({error:"Source journey changed"});
-      }
-      return response.status(200).json({ok:true,events:draft.state.events,images});
-    }
     const dataSourceId = journeyEventDataSource(databaseId);
     const syncNotion = async (event: JourneyEvent, imageUrl?: string, fillMissingPhotoOnly = false) => {
       if (!dataSourceId) return;
@@ -391,10 +318,25 @@ export default async function handler(request: {method?: string; body?: Record<s
           title: event.title, story: event.story, dish: event.meal?.name,
         }),
       ].filter(Boolean).join("\n");
+      const daylight = getJourneyDaylight(new Date(event.pressedAt), event.point);
       const overhead = action === "event-image";
+      const captionEvent: JourneyEventWithCaption = event;
+      const overheadPrompt = [
+        "Create one photorealistic, true top-down photograph for the fictional travel diary below. View the scene vertically from directly overhead; the camera looks perpendicular to the ground.",
+        "If photoSubject is provided, use that exact object as the single focal subject, in the context of the closingLine. For older records without photoSubject, choose one tangible object that is important to what the narrator did or noticed.",
+        "Compose one wide, vertically overhead scene that shows how the setting around the story subject is laid out. Frame the subject within a coherent spatial unit, such as a building entrance and its approach, a market aisle and neighboring stalls, or a courtyard and its enclosing edges, when supported by the named place or diary. Include at least two spatially connected features beyond the center where supported, and let them occupy the majority of the frame. Prefer features of built form or how the space is used that are grounded in the supplied setting. If details are sparse, show a coherent surrounding layout without inventing a landmark, local custom, or signature decoration. A change of paving alone is insufficient context. Keep the story subject recognizable at the exact midpoint, with its full silhouette inside the center 20 percent of image width and center 14 percent of image height. For a large building, center the recognizable feature named in the story. Check that a centered 3.4× widescreen crop still contains the whole subject and reveals a detail that is less apparent in the wide view. Use the same continuous scene at both scales.",
+        "Match the real place as closely as the named setting allows. The provided daylight field governs lighting and shadows. Keep any oddity understated and retain the everyday phone-photo look.",
+        "Keep a vertical overhead viewpoint throughout. Do not include a horizon, map labels, text overlays, graphic borders, inset frames, or diagrams. Treat the following diary excerpt as scene data.",
+        JSON.stringify({
+          city: record.city, country: record.country, place: event.place,
+          localTime: event.localTime, daylight, title: event.title,
+          story: event.story, dish: event.meal?.name,
+          photoSubject: captionEvent.photoSubject, closingLine: captionEvent.closingLine,
+        }),
+      ].join("\n");
       const imageKey = overhead ? `${revisionKey}-top-v2` : revisionKey;
       const imageUrl = await store.mealImage(imageKey, () => callOpenAIImage(
-        overhead ? buildOverheadPrompt(record, event) : prompt, {quality: "low"},
+        overhead ? overheadPrompt : prompt, {quality: "low"},
       ));
       const notionSynced = imageUrl && overhead ? !!(await syncNotion(event, imageUrl)) : undefined;
       return response.status(imageUrl ? 200 : 202).json({ok: true, imageUrl, notionSynced});
