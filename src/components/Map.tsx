@@ -17,7 +17,7 @@ import {
 } from "../mapSelection";
 import { getMapOverlayScale, getStableSvgSize, normalizeViewportSize } from "../mapOverlayScale";
 import { getGreetingBubbleHitArea, getMarkerLabelHitArea, getWakeupBubbleHitArea } from "../mapHitTargets";
-import { buildVisibleLiftedArcSegments, toSvgPath } from "../mapArcs";
+import { buildArcArrow, buildVisibleLiftedArcSegments, toSvgPath } from "../mapArcs";
 import { animate, motion, useReducedMotion } from "motion/react";
 import { geoOrthographic } from "d3-geo";
 import { soundService } from "../services/soundService";
@@ -272,9 +272,17 @@ const Map: React.FC<MapProps> = ({
     }
   }
 
-  const sortedRecords = useMemo(() => {
-    return getRecordsSortedByRecordedAt(records);
+  const chronologicalRecords = useMemo(() => {
+    return getRecordsSortedByRecordedAt(records).reverse();
   }, [records]);
+  const routeLegs = useMemo(() => {
+    const selectedIndex = chronologicalRecords.findIndex(record => record.id === selectedId);
+    return chronologicalRecords.slice(1).map((end, index) => {
+      const age = chronologicalRecords.length - index - 2;
+      const adjacent = selectedIndex >= 0 && (index === selectedIndex || index + 1 === selectedIndex);
+      return { start: chronologicalRecords[index], end, age, adjacent, emphasized: adjacent || age === 0 };
+    }).sort((left, right) => Number(left.emphasized) - Number(right.emphasized));
+  }, [chronologicalRecords, selectedId]);
   const overlayScale = useMemo(
     () => getMapOverlayScale(viewportSize.width, viewportSize.height),
     [viewportSize.height, viewportSize.width],
@@ -459,43 +467,31 @@ const Map: React.FC<MapProps> = ({
 
         {!isWakeupMode && (
           <g className="pointer-events-none">
-            {sortedRecords.map((record, index) => {
-              if (index === 0) return null;
-              const prev = sortedRecords[index - 1];
+            {routeLegs.map(({start, end, age, adjacent, emphasized}) => {
               const segments = buildVisibleLiftedArcSegments({
-                start: { lon: prev.longitude, lat: prev.latitude },
-                end: { lon: record.longitude, lat: record.latitude },
+                start: {lon: start.longitude, lat: start.latitude},
+                end: {lon: end.longitude, lat: end.latitude},
                 projection,
                 isVisible,
               });
+              const latest = age === 0;
+              const stroke = latest ? "#00cf29" : adjacent ? "#15803d" : "#161616";
+              const opacity = emphasized ? 1 : age <= 4 ? 0.42 : age <= 11 ? 0.22 : 0.09;
+              const arrowSize = getStableSvgSize(8, overlayScale);
+              const arrow = emphasized
+                ? segments.map(segment => buildArcArrow(segment, arrowSize)).reverse().find(Boolean)
+                : undefined;
 
-              if (segments.length === 0) {
-                return null;
-              }
-
-              return segments.map((segment, segmentIndex) => {
-                const path = toSvgPath(segment);
-                if (!path) {
-                  return null;
-                }
-
-                return (
-                  <motion.path
-                    key={`arc-${record.id}-${segmentIndex}`}
-                    initial={{ pathLength: 0, opacity: 0 }}
-                    animate={{ pathLength: 1, opacity: 0.3 }}
-                    transition={{ 
-                      duration: 2.5, 
-                      delay: index * 0.05,
-                      ease: "easeInOut"
-                    }}
-                    d={path}
-                    fill="none"
-                    stroke="#000"
-                    strokeWidth={0.4}
-                  />
-                );
-              });
+              return (
+                <g key={end.id} fill="none" stroke={stroke} opacity={opacity}>
+                  {segments.map((segment, index) => (
+                    <path key={index} d={toSvgPath(segment) ?? undefined}
+                      strokeWidth={emphasized ? 2 : 1} vectorEffect="non-scaling-stroke" />
+                  ))}
+                  {arrow && <path d={arrow} strokeWidth={2} vectorEffect="non-scaling-stroke"
+                    strokeLinecap="round" strokeLinejoin="round" />}
+                </g>
+              );
             })}
           </g>
         )}

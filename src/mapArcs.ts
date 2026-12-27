@@ -93,6 +93,35 @@ export function toSvgPath(points: ProjectedArcPoint[]): string | null {
   }, "");
 }
 
+export function buildArcArrow(points: ProjectedArcPoint[], size: number): string | null {
+  const edges = points.slice(1).map((end, index) => {
+    const start = points[index];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    return { start, dx, dy, length: Math.hypot(dx, dy) };
+  });
+  const length = edges.reduce((total, edge) => total + edge.length, 0);
+  if (length < size * 3) return null;
+
+  let distance = length * 0.65;
+  for (const edge of edges) {
+    if (!edge.length) continue;
+    if (distance > edge.length) {
+      distance -= edge.length;
+      continue;
+    }
+    const ux = edge.dx / edge.length;
+    const uy = edge.dy / edge.length;
+    const x = edge.start.x + ux * distance;
+    const y = edge.start.y + uy * distance;
+    const baseX = x - ux * size;
+    const baseY = y - uy * size;
+    const wing = size * 0.55;
+    return `M ${baseX - uy * wing} ${baseY + ux * wing} L ${x} ${y} L ${baseX + uy * wing} ${baseY - ux * wing}`;
+  }
+  return null;
+}
+
 export function buildVisibleLiftedArcSegments(input: BuildVisibleLiftedArcPathInput): ProjectedArcSegment[] {
   const {
     start,
